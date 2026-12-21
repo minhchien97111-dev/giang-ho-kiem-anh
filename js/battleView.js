@@ -1,7 +1,7 @@
 // Màn hình trận đấu: cảnh chiến trường + bàn cờ. Phát hoạt ảnh theo sự kiện từ Battle.
 import { Battle } from './battle.js';
 import { isAdjacent } from './board.js';
-import { h, sleep, modal, toast } from './ui.js';
+import { h, sleep as rawSleep, modal, toast } from './ui.js';
 import { SKILLS, ITEMS, ELEMENTS, ROWS, COLS, CLASSES, SKILL_UNLOCK_LEVELS, MAX_ENERGY, MAX_MORALE, ENERGY_SEG, ENERGY_BARS, energyText, skillBars, elementMult, glowTier } from './data.js';
 import { weaponColor } from './art/glow.js';
 import { haptic, onViewChange } from './tg.js';
@@ -28,6 +28,10 @@ const ELEM_COLOR = { hoa: '#ff7a2a', thuy: '#4ab8ff', loi: '#a07aff' };
 const HEAL = '#7bff8a';
 const IMPACT = 290; // ms từ lúc ra đòn tới lúc trúng
 let warmed = false; // đã diễn thử hiệu ứng trong lần mở game này chưa
+// Tốc độ diễn trận: ×2 chỉ bật được khi đang Tự đánh. Mọi chờ đợi, hẹn giờ, hoạt ảnh và thời gian trận đều nhân theo.
+let spd = 1;
+const sleep = (ms) => rawSleep(ms / spd);
+const tmo = (fn, ms) => setTimeout(fn, ms / spd);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const pickOne = (a) => a[Math.floor(Math.random() * a.length)];
 
@@ -109,6 +113,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     mode,
   });
   const live = mode === 'gauge'; // trận chủ tướng: đánh liên tục, địch ra đòn theo thanh hành động
+  spd = 1;
 
   if (['localhost', '127.0.0.1'].includes(location.hostname)) { // chỉ để gỡ lỗi khi chạy thử trên máy
     window.__battle = battle;
@@ -134,6 +139,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   const pA = createActor(heroLook, battle.p.element, { unit: 2, facing: 1, enh: wPlus });
   const strikeColor = (who) => (who === 'p' && wTier ? weaponColor(wTier, Math.random()) : ELEM_COLOR[elemOf(who)]);
   const eA = createActor(eLook, battle.e.element, { unit: 2, facing: -1 });
+  for (const A of [pA, eA]) { const raw = A.play; A.play = (st, ms = 450) => raw(st, ms / spd); } // múa nhanh theo tốc độ trận
   const pActor = h('div', { class: 'actor player' }, pA.el);
   const eActor = h('div', { class: `actor enemy ${enemy.boss ? 'boss' : ''}` }, eA.el);
   const animOf = (who) => (who === 'p' ? pA : eA);
@@ -160,9 +166,12 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   const skillsEl = h('div', { class: 'skills' });
   const itemsEl = h('div', { class: 'items' });
   const autoBtn = h('button', { class: 'btn tiny ghost auto', 'aria-pressed': 'false', onclick: () => toggleAuto() }, h('i', { class: 'auto-dot' }), 'Tự đánh');
+  // ×2: chỉ hiện khi đang Tự đánh; nhớ lựa chọn cho các trận sau
+  const fastBtn = h('button', { class: 'btn tiny ghost fast', hidden: true, 'aria-pressed': 'false', onclick: () => toggleFast() }, '×2');
   const topEl = h('div', { class: 'battle-top' },
     h('span', { class: 'battle-title' }, ctx.title || 'Trận đấu'),
     h('div', { class: 'battle-btns' },
+      fastBtn,
       autoBtn,
       h('button', { class: 'btn tiny ghost', onclick: () => surrender() }, 'Rút lui')));
   const stage = h('div', { class: 'stage-layer' }, backdrop, ambientCv);
@@ -365,7 +374,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   });
 
   // ---- Hiệu ứng ----
-  const later = (ms, fn) => setTimeout(() => { if (document.body.contains(wrap)) fn(); }, ms);
+  const later = (ms, fn) => tmo(() => { if (document.body.contains(wrap)) fn(); }, ms);
   const otherOf = (who) => (who === 'p' ? 'e' : 'p');
   // tâm thân nhân vật (k = 0 ở chân, 1 ở đỉnh đầu)
   function bodyAt(who, k = 0.5) {
@@ -391,7 +400,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     el.style.left = `${clamp(x, 34, wrap.clientWidth - 34)}px`;
     el.style.top = `${Math.max(30, y)}px`;
     fxLayer.append(el);
-    setTimeout(() => el.remove(), 1200);
+    tmo(() => el.remove(), 1200);
   }
   function floatOn(who, text, cls) {
     const p = bodyAt(who, 0.95);
@@ -405,13 +414,13 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     el.style.top = `${p.y}px`;
     el.style.animationDuration = `${ms}ms`;
     fxLayer.append(el);
-    setTimeout(() => el.remove(), ms);
+    tmo(() => el.remove(), ms);
   }
   function pulse(el, cls, ms = 450) {
     el.classList.remove(cls);
     void el.offsetWidth;
     el.classList.add(cls);
-    setTimeout(() => el.classList.remove(cls), ms);
+    tmo(() => el.classList.remove(cls), ms);
   }
   function shake(power = 6) {
     const k = (a, b) => ({ transform: `translate(${a * power}px, ${b * power}px)` });
@@ -443,7 +452,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     const el = h('div', { class: `screen-flash ${cls}` });
     if (at) { el.style.setProperty('--x', `${at.x}px`); el.style.setProperty('--y', `${at.y}px`); }
     wrap.insertBefore(el, fxCv);
-    setTimeout(() => el.remove(), 420);
+    tmo(() => el.remove(), 420);
   }
   // Chí mạng: rung mạnh cả màn, chớp sáng tại chỗ trúng, vòng nổ và tia sáng
   function critBurst(target, attacker) {
@@ -477,7 +486,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     const half = el.offsetWidth / 2 + 8;
     el.style.left = `${above ? Math.max(half, Math.min(wrap.clientWidth - half, me.x)) : me.x + dir * me.w * 1.3}px`;
     el.style.top = `${!port ? bodyAt(who, 1.22).y : above ? topOf(who) - 6 : greet ? topOf(otherOf(who)) : me.y - Math.max(6, Math.min(me.h * 0.3, other.h * 0.42 - el.offsetHeight))}px`;
-    setTimeout(() => el.remove(), 2200);
+    tmo(() => el.remove(), 2200);
   }
 
   // Ra đòn: cận chiến thì lao tới sát đối thủ rồi lùi về, đánh xa thì bắn. Trúng sau IMPACT ms.
@@ -694,7 +703,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     el.firstChild.animate([[0, 0], [1.08, 0.1], [1, 0.16], [1, 0.86], [0, 1]].map(([v, offset]) => ({ transform: `skewY(${-1.8 * dir}deg) scaleY(${v})`, offset })), { duration: ms, fill: 'both' });
     face.animate([{ ...x(-260, 0), easing: 'cubic-bezier(.1,.8,.3,1)' }, { ...x(0), offset: 0.2 }, { ...x(14), offset: 0.82, easing: 'ease-in' }, x(240, 0)], { duration: ms, fill: 'both' });
     label.animate([{ ...x(280, 0), easing: 'cubic-bezier(.1,.8,.3,1)' }, { ...x(0), offset: 0.22 }, { ...x(-10), offset: 0.82, easing: 'ease-in' }, x(160, 0)], { duration: ms, fill: 'both' });
-    setTimeout(() => el.remove(), ms);
+    tmo(() => el.remove(), ms);
   }
   // Trận đầu tiên: diễn thử hiệu ứng gần như trong suốt lúc các ô đang rơi xuống
   if (!warmed) {
@@ -710,7 +719,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     fxLayer.append(ghosts);
     fxCv.style.opacity = backCv.style.opacity = 0.012;
     skillFx.warm(wrap.clientWidth / 2, foot.p.y, Math.max(60, foot.p.h * 0.6));
-    setTimeout(() => { ghosts.remove(); fx.clear(); fxBack.clear(); fxCv.style.opacity = backCv.style.opacity = ''; }, 520);
+    tmo(() => { ghosts.remove(); fx.clear(); fxBack.clear(); fxCv.style.opacity = backCv.style.opacity = ''; }, 520);
   }
 
   async function playEvent(ev) {
@@ -831,11 +840,13 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   let autoWait = 0;
   function frame(t) {
     if (!document.body.contains(boardEl)) return;
-    const dt = lastT ? Math.min(0.1, (t - lastT) / 1000) : 0; // rời tab thì trận đứng yên
+    const real = lastT ? Math.min(0.1, (t - lastT) / 1000) : 0; // rời tab thì trận đứng yên
+    const dt = real * spd;
     lastT = t;
     fx.frame(dt);
     fxBack.frame(dt);
-    ambient.frame(dt, t / 1000);
+    ambient.frame(real, t / 1000);
+    if (spd !== 1) for (const a of wrap.getAnimations({ subtree: true })) if (a.playbackRate !== spd) a.playbackRate = spd;
     if (!finished && !paused && !battle.over) {
       if (live) {
         if (grace > 0) grace -= dt;
@@ -871,7 +882,20 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     auto = !auto;
     autoBtn.classList.toggle('on', auto);
     autoBtn.setAttribute('aria-pressed', String(auto)); // đang bật thì nút sáng vàng, chữ giữ nguyên cho khỏi xuống dòng
+    fastBtn.hidden = !auto;
+    setSpeed(auto && S.settings?.fast2 ? 2 : 1);
     select(null);
+  }
+  function setSpeed(v) {
+    spd = v;
+    fastBtn.classList.toggle('on', v > 1);
+    fastBtn.setAttribute('aria-pressed', String(v > 1));
+    if (v === 1) for (const a of wrap.getAnimations({ subtree: true })) a.playbackRate = 1;
+  }
+  function toggleFast() {
+    if (S.settings) S.settings.fast2 = spd === 1;
+    setSpeed(spd === 1 ? 2 : 1);
+    haptic('select');
   }
 
   // ---- Nút chiêu & vật phẩm: dựng một lần rồi chỉ đổi trạng thái cho mượt ----

@@ -7,7 +7,7 @@ import { iconImg } from './art/icons.js';
 import { drawProp2, drawPropRow, drawPlatform2, preloadProps, platParts } from './art/props.js';
 import { loadImg, imgReady, bgSrc, soilOf, topColor, edgeColor, drawPanorama, drawSoil, skyFade, preloadTheme } from './art/backdrops.js';
 import { INK, alpha, roundRectPath, makeCanvas, clamp } from './art/draw.js';
-import { territoryRoster, TERRITORIES, LORE, ELEMENTS, ITEMS, itemName, xpToNext } from './data.js';
+import { territoryRoster, TERRITORIES, LORE, ELEMENTS, ITEMS, itemName, xpToNext, CHAMP_CHANCE } from './data.js';
 import { mapState, isConquered, isTerritoryUnlocked, openChest, totalStones } from './state.js';
 import { MAP_IMG, WORLD_NODES } from './art/worldmap.js';
 import { h, modal, toast, sleep, fmt } from './ui.js';
@@ -27,9 +27,10 @@ export function newSession(S, tIndex) {
     id, enemy, x: sp.x, y: sp.y, home: { x: sp.x, y: sp.y }, minX: sp.minX ?? sp.x, maxX: sp.maxX ?? sp.x,
     facing: -1, alive: true, stun: 0, timer: 400 + Math.random() * 1500, phase: Math.random() * 6, moving: 0, guard: false, ...extra,
   });
-  const monsters = level.spawns.map((sp, i) => mk(`n${i}`, roster.normals[i], sp, { guard: sp.guard }));
+  const monsters = level.spawns.map((sp, i) => mk(`n${i}`, roster.normals[i], sp, { guard: sp.guard, k: i }));
   monsters.push(mk('elite', roster.elite, level.elite, { fixed: true, rank: 'elite' }));
   monsters.push(mk('boss', roster.boss, level.boss, { fixed: true, rank: 'boss' }));
+  for (const m of monsters) rollChamp(roster, monsters, m);
   return {
     tIndex, level, roster, monsters,
     hero: { x: level.entranceX, y: level.G, facing: 1 },
@@ -37,11 +38,19 @@ export function newSession(S, tIndex) {
   };
 }
 
+// Quân thường vừa xuất hiện có thể hoá tinh anh (mạnh hơn, rơi đồ quý); mỗi vùng tối đa 1 con cùng lúc
+export function rollChamp(roster, monsters, m, rnd = Math.random) {
+  if (m.k == null) return;
+  const champ = !monsters.some((o) => o !== m && o.alive && o.champ) && rnd() < CHAMP_CHANCE;
+  m.champ = champ;
+  m.enemy = champ ? roster.champs[m.k] : roster.normals[m.k];
+}
+
 let iconsClosed = false; // hàng nút chức năng đang thu gọn (nhớ qua các lần vào map)
 
 // menu: các nút chức năng gọn ở góc trên ({ label, icon, tint, badge, go }); face: ảnh chân dung; onMe: bấm chân dung;
 // onWorld: mở bản đồ giang hồ (đi quá mép trái cũng hỏi); onBack: nút Back của Telegram
-export function startExplore(root, { S, session, onEncounter, persist, menu = [], face = null, onMe = null, onWorld = null, onBack = null }) {
+export function startExplore(root, { S, session, onEncounter, persist, menu = [], face = null, onMe = null, onWorld = null, onBack = null, powerNote = () => '' }) {
   const tIndex = session.tIndex;
   const t = TERRITORIES[tIndex];
   const level = session.level;
@@ -469,7 +478,9 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
       m.deadAt = 0;
       m.x = m.home.x; m.y = m.home.y; m.walkTo = null;
       m.stun = 800;
-      puff(m.x, m.y, 10);
+      rollChamp(session.roster, monsters, m);
+      puff(m.x, m.y, m.champ ? 18 : 10);
+      if (m.champ) toast(`Quái tinh anh xuất hiện: ${m.enemy.name}!`);
     }
   }
 
@@ -488,12 +499,15 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
       const conq = isConquered(S, tIndex);
       const ok = await modal(conq
         ? { title: t.lord, body: `<p class="story">${t.win}</p><p>Tỉ thí lại với ${t.lord} để luyện công?</p>`, buttons: [{ label: 'Thôi', value: false }, { label: 'Tỉ thí', kind: 'primary', value: true }] }
-        : { title: `${t.lord} xuất trận`, body: `<p class="story">${t.intro}</p>`, buttons: [{ label: 'Lui lại', value: false }, { label: 'Nghênh chiến', kind: 'primary', value: true }] });
+        : { title: `${t.lord} xuất trận`, body: `<p class="story">${t.intro}</p>${powerNote(m)}`, buttons: [{ label: 'Lui lại', value: false }, { label: 'Nghênh chiến', kind: 'primary', value: true }] });
+      if (!ok) { retreatFrom(m, false); locked = false; return; }
+    } else if (m.champ) {
+      const ok = await modal({ title: `Tinh anh · ${m.enemy.name}`, body: `<p class="story">Một ${m.enemy.name.toLowerCase()} tinh anh, khí thế hơn hẳn đồng bọn. Hạ được hắn sẽ rơi nhiều đá, nguyên liệu, có khi rơi cả đồ quý.</p><p>Cấp ${m.enemy.level} · hệ ${ELEMENTS[m.enemy.element].name}</p>${powerNote(m)}`, buttons: [{ label: 'Lui lại', value: false }, { label: 'Giao chiến', kind: 'primary', value: true }] });
       if (!ok) { retreatFrom(m, false); locked = false; return; }
     } else if (m.rank === 'elite') {
       const line = ms.gate ? 'Lại là ngươi! Lần này ta quyết không để thua nữa!'
         : t.ally ? `Muốn diện kiến ${t.title}, hãy thắng ta trước đã!` : `Muốn vào trại ${t.lord}, phải bước qua xác ta!`;
-      const ok = await modal({ title: m.enemy.name, body: `<p class="story">"${line}"</p><p>Cấp ${m.enemy.level} · hệ ${ELEMENTS[m.enemy.element].name}</p>`, buttons: [{ label: 'Lui lại', value: false }, { label: 'Giao chiến', kind: 'primary', value: true }] });
+      const ok = await modal({ title: m.enemy.name, body: `<p class="story">"${line}"</p><p>Cấp ${m.enemy.level} · hệ ${ELEMENTS[m.enemy.element].name}</p>${powerNote(m)}`, buttons: [{ label: 'Lui lại', value: false }, { label: 'Giao chiến', kind: 'primary', value: true }] });
       if (!ok) { retreatFrom(m, false); locked = false; return; }
     }
     wrap.classList.add('flash');
@@ -757,10 +771,73 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     ctx.fillStyle = color;
     ctx.fillText(text, x, y);
     if (sub) {
-      ctx.font = '600 7px system-ui, sans-serif';
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      // viền tối cho chữ nhỏ đọc được cả trên nền sáng (hoa đào, tuyết)
+      ctx.font = '700 7px system-ui, sans-serif';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = 'rgba(20,14,20,0.75)';
+      ctx.strokeText(sub, x, y - 13);
+      ctx.fillStyle = color === '#ffffff' ? 'rgba(255,255,255,0.92)' : color;
       ctx.fillText(sub, x, y - 13);
     }
+  }
+  // Hào quang quái tinh anh: quầng vàng cao bằng người phía sau, vòng sáng kép dưới chân, lửa vàng bốc lên.
+  // Vẽ trước hình quái (front=false) và một lớp đốm sáng trước mặt (front=true) cho rõ là quái khác thường.
+  function champAura(T, front = false) {
+    const k = 0.78 + 0.22 * Math.sin(T * 4);
+    ctx.save();
+    if (!front) {
+      // phủ màu thường (không cộng sáng) để quầng vàng vẫn rõ trên nền sáng
+      const g = ctx.createRadialGradient(0, -46, 6, 0, -46, 78);
+      g.addColorStop(0, `rgba(255,214,90,${0.5 * k})`);
+      g.addColorStop(0.55, `rgba(255,160,40,${0.26 * k})`);
+      g.addColorStop(1, 'rgba(255,130,20,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(0, -46, 50, 76, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // lưỡi lửa vàng liếm quanh thân
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2 + T * 0.6;
+        const x = Math.cos(a) * 26;
+        const hgt = 34 + 14 * Math.sin(T * 6 + i * 1.7);
+        const fl = ctx.createLinearGradient(x, 0, x, -hgt);
+        fl.addColorStop(0, `rgba(255,190,50,${0.55 * k})`);
+        fl.addColorStop(1, 'rgba(255,240,150,0)');
+        ctx.fillStyle = fl;
+        ctx.beginPath();
+        ctx.moveTo(x - 7, 0);
+        ctx.quadraticCurveTo(x - 6, -hgt * 0.5, x + Math.sin(T * 5 + i) * 4, -hgt);
+        ctx.quadraticCurveTo(x + 6, -hgt * 0.5, x + 7, 0);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // vòng sáng kép dưới chân
+      ctx.shadowColor = '#ffb020';
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = `rgba(255,214,90,${0.95 * k})`;
+      ctx.beginPath();
+      ctx.ellipse(0, 1, 30, 7, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = `rgba(255,245,190,${0.7 * k})`;
+      ctx.beginPath();
+      ctx.ellipse(0, 1, 38 + 4 * Math.sin(T * 3), 9, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      // đốm sáng bay lên trước mặt
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 9; i++) {
+        const p = (T * 0.7 + i / 9) % 1;
+        ctx.globalAlpha = (1 - p) * 0.95;
+        ctx.fillStyle = i % 3 ? '#ffd25a' : '#fff3b0';
+        ctx.beginPath();
+        ctx.arc(Math.sin(i * 2.4 + T * 1.3) * 26, -8 - p * 96, 3 * (1 - p) + 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
   }
   function shadow(x, y, w) {
     ctx.beginPath();
@@ -910,9 +987,11 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
         x: m.x, y: m.y, z: 1, m,
         d: () => {
           const st = m.moving > 0 ? 'walk' : 'idle';
+          if (m.champ) { champAura(T); ctx.save(); ctx.scale(1.15, 1.15); } // tinh anh to hơn quân thường một chút
           if (m.stun > 0 && Math.floor(now / 120) % 2) ctx.globalAlpha = 0.55;
           drawFigure(ctx, m.enemy.look, m.enemy.element, { facing: m.facing, t: T + m.x * 0.01, state: st, phase: m.phase });
           ctx.globalAlpha = 1;
+          if (m.champ) { ctx.restore(); champAura(T, true); }
         },
       });
     }
@@ -942,7 +1021,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     const conq = isConquered(S, tIndex);
     for (const m of monsters) {
       if (!m.alive || !vis(m.x)) continue;
-      const top = m.y - (m.enemy.look.beast ? 62 : m.rank === 'boss' ? 90 : 74);
+      const top = m.y - (m.enemy.look.beast ? 62 : m.rank === 'boss' ? 90 : 74) * (m.champ ? 1.15 : 1);
       if (m.alert && now - m.alert < 900) {
         const b = Math.sin((now - m.alert) / 70) * 2;
         ctx.save();
@@ -960,8 +1039,8 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
         ctx.fillText('!', 0, 5);
         ctx.restore();
       } else {
-        const col = m.rank === 'boss' ? '#ff9a8a' : m.rank === 'elite' ? '#ffd76a' : '#ffffff';
-        nameTag(m.x, top, m.enemy.name, col, `Cấp ${m.enemy.level}`);
+        const col = m.rank === 'boss' ? '#ff9a8a' : m.rank === 'elite' ? '#ffd76a' : m.champ ? '#ffb347' : '#ffffff';
+        nameTag(m.x, top, m.enemy.name, col, m.champ ? `Tinh anh · Cấp ${m.enemy.level}` : `Cấp ${m.enemy.level}`);
         if (m.fixed && !(m.rank === 'boss' && conq)) {
           const yy = top - 24 + Math.sin(T * 5) * 2.5;
           ctx.beginPath();
@@ -1052,7 +1131,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     mctx.fillRect(X(GATE_X) - 1.5, cy - 5, 3, 10);
     const dot = (x, c, rr) => { mctx.beginPath(); mctx.arc(X(x), cy, rr, 0, Math.PI * 2); mctx.fillStyle = c; mctx.fill(); };
     for (const c of level.chests) if (!ms.chests.includes(c.id)) dot(c.x, '#ffd76a', 2.2);
-    for (const m of monsters) if (m.alive) dot(m.x, m.rank === 'boss' ? '#ff5a4a' : m.rank === 'elite' ? '#ffb43a' : '#e88a8a', m.fixed ? 3 : 1.8);
+    for (const m of monsters) if (m.alive) dot(m.x, m.rank === 'boss' ? '#ff5a4a' : m.rank === 'elite' ? '#ffb43a' : m.champ ? '#ffe04a' : '#e88a8a', m.fixed || m.champ ? 3 : 1.8);
     dot(hero.x, '#ffffff', 3.2);
     mctx.lineWidth = 1;
     mctx.strokeStyle = '#2b1d1a';

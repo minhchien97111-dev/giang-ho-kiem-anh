@@ -205,6 +205,15 @@ export function rollGear(id, q = 0, rng = Math.random) {
   for (let i = 1; i < lineCount(it.t); i++) { const k = SUB_KEYS[Math.floor(rng() * SUB_KEYS.length)]; lines.push([k, roll(k, true)]); }
   return lines;
 }
+// Món mẫu (để tính Lực chiến đề nghị): mọi dòng lấy giữa khoảng của phẩm q, dòng phụ lần lượt tấn công, sinh lực, phòng thủ
+const REF_SUBS = ['atk', 'hp', 'def'];
+export function refGear(id, q = 1) {
+  const it = ITEMS[id];
+  const mid = (key, sub) => { const [lo, hi] = band(baseOf(it, key, sub), q); return toVal(key, Math.round((lo + hi) / 2)); };
+  const lines = [[GEAR_MAIN[it.slot], mid(GEAR_MAIN[it.slot], false)]];
+  for (let i = 1; i < lineCount(it.t); i++) lines.push([REF_SUBS[(i - 1) % 3], mid(REF_SUBS[(i - 1) % 3], true)]);
+  return lines;
+}
 // Dòng chính lấy giữa khoảng (dùng cho đồ cũ khi chuyển save)
 export function midGear(id, q = 0) {
   const it = ITEMS[id];
@@ -247,6 +256,7 @@ export const RARITY = [
 ];
 export const CRAFT_ODDS = [45, 33, 17, 5];   // % ra từng phẩm khi chế tạo
 export const DROP_ODDS = [62, 30, 7, 1];     // % phẩm của đồ quái rơi (đồ rơi không bao giờ thuộc bộ)
+export const CHAMP_DROP_ODDS = [30, 45, 20, 5]; // đồ quái tinh anh rơi: phẩm cao hơn hẳn
 export const SET_ODDS = [0, 0, 0.45, 0.65];  // đồ chế tạo phẩm Sử thi, Thần có tỉ lệ thuộc một bộ
 export function rollRarity(odds, rng) {
   let x = rng() * 100;
@@ -490,8 +500,12 @@ export function territoryRoster(tIndex) {
     name: t.lord, level: hi + 1, element: t.element, tier: tIndex, ease, rank: 'boss',
     look: { kind: 'lord', look: (tIndex * 3 + 1) % 8 },
   });
-  return { normals, elite, boss };
+  // Bản tinh anh của từng quân thường: cao hơn 2 cấp, máu dày, đánh đau, khôn hơn, rơi đồ quý
+  const champs = normals.map((n) => makeEnemy({ name: n.name, level: n.level + 2, element: n.element, tier: tIndex, ease, rank: 'champ', look: n.look }));
+  return { normals, elite, boss, champs };
 }
+// Quái tinh anh: mỗi lần quân thường xuất hiện (vào vùng, hồi sinh) có CHAMP_CHANCE hoá tinh anh; mỗi vùng tối đa 1 con cùng lúc
+export const CHAMP_CHANCE = 0.12;
 
 // Giữ lại cho công cụ cũ: 3 trận đại diện của một vùng
 export function stagesFor(tIndex) {
@@ -502,10 +516,13 @@ export function stagesFor(tIndex) {
 const RANK = {
   // gauge: số giây để thanh hành động của địch đầy khi ta đứng yên
   // stone, mat: [tỉ lệ rơi, ít nhất, nhiều nhất] viên đá / nguyên liệu; gear: tỉ lệ rơi trang bị (cực thấp)
-  normal: { hp: 0.9, atk: 1, reward: 0.45, stone: [0.35, 1, 2], mat: [0.8, 1, 3], gear: 0.003, gauge: 40 },
-  elite: { hp: 0.95, atk: 1, reward: 1, stone: [0.7, 1, 3], mat: [1, 3, 5], gear: 0.01, gauge: 37 },
-  boss: { hp: 0.95, atk: 0.95, reward: 1.5, stone: [1, 3, 5], mat: [1, 5, 8], gear: 0.03, gauge: 34 },
-  arena: { hp: 1, atk: 1, reward: 1, stone: null, mat: null, gear: 0, gauge: 40 },
+  normal: { hp: 0.9, atk: 1, reward: 0.45, stone: [0.35, 1, 2], mat: [0.8, 1, 3], gear: 0.003, gauge: 40, smart: 1 },
+  elite: { hp: 0.95, atk: 1, reward: 1, stone: [0.7, 1, 3], mat: [1, 3, 5], gear: 0.01, gauge: 37, smart: 2 },
+  boss: { hp: 1.15, atk: 1.05, reward: 1.5, stone: [1, 3, 5], mat: [1, 5, 8], gear: 0.03, gauge: 34, smart: 2 },
+  champ: { hp: 1.45, atk: 1.15, reward: 2.5, stone: [1, 2, 4], mat: [1, 4, 7], gear: 0.15, gauge: 40, smart: 2 }, // quái tinh anh
+  tower: { hp: 1.05, atk: 1.05, reward: 0.6, stone: null, mat: null, gear: 0, gauge: 40, smart: 2 }, // quân giữ Thông Thiên Tháp
+  ladder: { hp: 1, atk: 1, reward: 0.6, stone: null, mat: null, gear: 0, gauge: 40, smart: 2 },   // hiệp khách bảng xếp hạng
+  arena: { hp: 1, atk: 1, reward: 1, stone: null, mat: null, gear: 0, gauge: 40, smart: 2 },
 };
 
 // Luật trận: theo lượt là chính. Chỉ chủ tướng các vùng mới đánh liên tục theo thanh hành động.
@@ -517,10 +534,11 @@ export function battleMode(enemy, ctx = {}) {
 // Độ khó (người chơi muốn quái khó, "có ván thắng ván thua"): trận ngắn mà quyết liệt, khoảng 12–20 lượt, để bàn cờ
 // (combo, chí mạng, ô rơi) quyết định nhiều hơn. Trận dài 35–60 lượt thì may rủi bị san bằng, mạnh hơn chút là thắng chắc.
 // Nên quái ít máu (HP_K) mà đánh rất đau (ATK_K). Về cuối game nhẹ dần một chút vì cấp 100 là trần, không cày vượt cấp được.
-// Mô phỏng (tools/autoplay.mjs, 3 hệ × 3 lượt): đi hết 12 vùng trong 1400–2500 trận, thua 39–44% số trận;
-// người chơi chuẩn đúng cấp chủ tướng (đồ Hiếm, cường hoá vừa) thắng trung bình khoảng 50%, khắc hệ thì chênh nhiều.
+// Mô phỏng 0.15 (tools/simp.mjs, 3 hệ × 4 lượt, người chơi máy đánh khôn, có chế đồ, cường hoá):
+// đi hết 12 vùng trong 1000–1150 trận, thua 22–24% số trận, thắng quân thường cùng cấp 67–71%,
+// đánh chủ tướng ngay khi đủ cấp thì thua 58–68% (chủ tướng máu ×1,15, công ×1,05); cấp 100 đúng lúc tới Thiên Ma Điện.
 const HP_K = (L) => 1.1 * (1 - 0.0022 * L);
-const ATK_K = (L) => 5.5 * (1 - 0.0022 * L);
+const ATK_K = (L) => 5.7 * (1 - 0.0022 * L);
 export function enemyBase(level) {
   const L = level;
   return { hp: (80 + 14 * L + 0.2 * L * L) * HP_K(L), atk: (9 + 1.9 * L + 0.037 * L * L) * ATK_K(L), def: 3 + 0.85 * L + 0.01 * L * L };
@@ -529,7 +547,39 @@ export function enemyBase(level) {
 // Cấp 1–10 là 50 như cũ; cao hơn thì lớn dần theo phòng thủ chuẩn của cấp đó để trận không dài ra ở cấp cao.
 export const defK = (level) => 50 * Math.max(1, (15 + 0.02 * level * level) / 22);
 
-export function makeEnemy({ name, level, element, boss = false, tier = 0, ease = 1, rank = null, look = null }) {
+// Lực chiến: một con số gộp sức đánh (công, chí mạng) và sức chịu đòn (máu, thủ, né) để so sức với quân địch cùng cấp.
+// Lấy căn của (sức đánh × máu hiệu dụng) nên tăng đều cả công lẫn thủ mới lên nhanh.
+export function combatPower(st, level) {
+  const K = defK(level);
+  const off = st.atk * (1 + Math.min(CRIT_CAP, st.crit || 0) * 0.5);
+  const dodge = dodgeChance(10 + 2 * level, st.eva || 0);
+  const ehp = (st.hp * (K + st.def)) / K / (1 - dodge * 0.6);
+  return Math.round(Math.sqrt(Math.max(0, off * ehp)) * 10);
+}
+// Lực chiến đề nghị theo cấp quân địch: đường cong trơn khớp Lực chiến thực của người chơi máy lúc hạ chủ tướng
+// (tools/bosslog.mjs, 3 hệ: cấp 10 ≈ 1.800, cấp 50 ≈ 11.000, cấp 100 ≈ 30.000). Đủ mức này thì đánh chủ tướng
+// cùng cấp có cơ hội thắng tầm 35–40% mỗi lần, quân thường dễ hơn nhiều. k: hệ số theo loại địch.
+export const powerNeed = (level, k = 1) => Math.round(((500 + 110 * level + 1.9 * level * level) * k) / 10) * 10;
+
+// Lối đánh của từng loại quân: hệ số nhân vào trọng số chọn ô của AI (xem Battle.aiWeights)
+export const STYLES = {
+  soldier: { dao: 1.15 },                                  // lính: đánh đều tay
+  archer:  { dao: 1.5, sam: 0.5, khien: 0.5 },             // cung thủ: chỉ lo bắn
+  officer: { khien: 1.7, sam: 1.4, trong: 1.4 },           // đầu lĩnh: thủ chắc, tích hào khí rồi chém một đòn gấp đôi
+  lord:    { trong: 1.5, phu: 1.4, dao: 1.1 },             // chủ tướng: gom hào khí, linh khí cho chiêu lớn
+  boar:    { dao: 1.6, trong: 1.2, phu: 0.4, khien: 0.5 }, // heo rừng: lao thẳng vào cắn
+  tiger:   { trong: 2.2, dao: 1.3, sam: 0.6 },             // hổ: rình đầy hào khí rồi vồ
+  snake:   { phu: 1.9, dao: 1.1, khien: 0.6 },             // rắn: tích linh khí ra chiêu
+  hoa:     { dao: 1.3, trong: 1.6 },                       // hiệp khách theo hệ (Lôi đài, Thông Thiên Tháp)
+  thuy:    { phu: 1.5, sam: 1.5, khien: 1.2 },
+  loi:     { phu: 1.4, dao: 1.3 },
+};
+export function styleOf(look, element) {
+  if (look && look.beast) return STYLES[look.beast];
+  return STYLES[look && look.kind] || STYLES[element] || null;
+}
+
+export function makeEnemy({ name, level, element, boss = false, tier = 0, ease = 1, rank = null, look = null, smart = null }) {
   const rk = RANK[rank || (boss ? 'boss' : 'arena')];
   const b = enemyBase(level);
   const hp = Math.round(b.hp * rk.hp * ease);
@@ -537,11 +587,14 @@ export function makeEnemy({ name, level, element, boss = false, tier = 0, ease =
   const def = Math.round(b.def * ease);
   const pool = CLASSES[element].skills;
   const isBoss = rank === 'boss' || boss;
-  const skills = isBoss ? pool.slice(0, level >= 8 ? 3 : 2) : pool.slice(0, level >= 5 ? 2 : 1);
+  const skills = isBoss || rank === 'champ' ? pool.slice(0, level >= 8 ? 3 : 2) : pool.slice(0, level >= 5 ? 2 : 1);
   return {
-    name, level, element, boss: isBoss, rank: rank || (boss ? 'boss' : 'arena'), hp, atk, def, skills,
+    name, level, element, boss: isBoss, rank: rank || (boss ? 'boss' : 'arena'), hp, atk, def, skills, champ: rank === 'champ',
     crit: 0.05, gaugeTime: rk.gauge, acc: 10 + 2 * level, eva: 8 + 2 * level,
     look: look || { kind: isBoss ? 'lord' : 'soldier', look: level % 8 },
+    // quân thường tính được ô rơi; đầu lĩnh, chủ tướng, hiệp khách tính thêm nước đáp của ta
+    smart: smart ?? (rk.smart || 1),
+    style: styleOf(look || { kind: isBoss ? 'lord' : 'soldier' }, element),
     reward: {
       xp: Math.round((15 + 8 * level) * rk.reward),
       coins: Math.round((15 + 6 * level) * rk.reward),
@@ -582,5 +635,88 @@ export const ARENA_NAMES = [
   'Hắc Hổ', 'Bạch Hạc', 'Thiết Quyền', 'Độc Nhãn', 'Kim Kê', 'Lão Ngư', 'Thanh Xà',
   'Hồng Liên', 'Phi Ưng', 'Mãng Xà', 'Song Đao', 'Trúc Lâm', 'Cuồng Phong', 'Tiểu Long',
 ];
-export const ARENA_STAKES = [20, 60, 150];
+// Tiền cược Lôi đài tăng theo cấp: ba mức gấp 1, 3, 8 lần mức nền (cấp 1: 40/120/320 … cấp 50: 520/1560/4160)
+export const ARENA_MULT = [1, 3, 8];
+export const arenaStakes = (level) => ARENA_MULT.map((m) => Math.round((30 + 10 * level) * m / 10) * 10);
 export const ARENA_KINDS = ['soldier', 'archer', 'officer'];
+
+// ---- Bảng xếp hạng Lôi đài: 100 hiệp khách cố định, hạng 1 mạnh nhất. Người chơi bắt đầu ngoài bảng (hạng 101). ----
+// Hạng r có cấp 2 + (100 - r) (hạng 100 cấp 2, hạng 1 cấp 101 → tính như cấp 100 và mạnh thêm); top 10 mạnh thêm 4% mỗi hạng.
+// Được thách đấu hiệp khách xếp trên mình tối đa LADDER_REACH hạng. Thắng thì đổi hạng với họ; thua không mất gì.
+export const LADDER_SIZE = 100;
+export const LADDER_REACH = 10;
+const LADDER_EPITHETS = ['Thiết Thủ', 'Phi Đao', 'Bạch Y', 'Huyết Kiếm', 'Cuồng Sa', 'Lãnh Diện', 'Vô Ảnh', 'Truy Phong', 'Hàn Sương', 'Liệt Dương', 'Bát Tý', 'Song Kiếm', 'Thần Quyền', 'Ngọc Diện', 'Độc Thủ', 'Kim Đao', 'Thanh Y', 'Ma Kiếm', 'Lôi Chưởng', 'Phong Lôi'];
+const LADDER_NAMES = ['Hắc Hổ', 'Bạch Hạc', 'Thiết Quyền', 'Độc Nhãn', 'Kim Kê', 'Lão Ngư', 'Thanh Xà', 'Hồng Liên', 'Phi Ưng', 'Mãng Xà', 'Song Đao', 'Trúc Lâm', 'Cuồng Phong', 'Tiểu Long', 'Tuyết Nhạn', 'Hỏa Phượng', 'Lãnh Nguyệt', 'Thạch Sơn', 'Hàn Giang', 'Vân Hạc'];
+const LADDER_LOOKS = ['soldier', 'archer', 'officer', 'lord'];
+export function ladderLevel(rank) { return 2 + (LADDER_SIZE - rank); }
+export function ladderFoe(rank) {
+  const r = Math.max(1, Math.min(LADDER_SIZE, rank | 0));
+  const level = Math.min(MAX_LEVEL, ladderLevel(r));
+  const element = ELEM_ROTATION[(r * 7) % 3];
+  const name = `${LADDER_EPITHETS[r % 20]} ${LADDER_NAMES[(Math.floor(r / 20) * 7 + r * 3) % 20]}`; // 100 tên không trùng
+  const look = { kind: LADDER_LOOKS[r <= 10 ? 3 : (r * 5) % 3], look: (r * 3) % 8 };
+  const e = makeEnemy({ name, level, element, tier: Math.min(11, Math.floor(level / 9)), look, rank: 'ladder' });
+  const boost = (r <= 10 ? 1 + 0.04 * (11 - r) : 1) * (ladderLevel(r) > MAX_LEVEL ? 1.05 : 1);
+  e.hp = Math.round(e.hp * boost);
+  e.atk = Math.round(e.atk * boost);
+  e.ladder = r;
+  return e;
+}
+// Thưởng khi lần đầu leo lên một hạng mới: bạc theo cấp đối thủ; các mốc top 50, 20, 10, 3, 1 thưởng thêm
+export const LADDER_MILESTONES = { 50: 3000, 20: 10000, 10: 25000, 3: 60000, 1: 150000 };
+export function ladderReward(fromRank, toRank) {
+  let coins = 0;
+  for (let r = Math.min(fromRank, LADDER_SIZE + 1) - 1; r >= toRank; r--) coins += 10 * (15 + 2 * ladderLevel(r));
+  for (const [m, v] of Object.entries(LADDER_MILESTONES)) if (toRank <= +m && fromRank > +m) coins += v;
+  return coins;
+}
+
+// ---- Thông Thiên Tháp: tháp không có đỉnh, mỗi tầng một quân giữ tháp, tầng sau mạnh hơn tầng trước ----
+// Tầng n: cấp n + 1 (tới cấp 100). Mỗi 10 tầng có Tháp chủ đánh liên tục như chủ tướng. Từ tầng 100 trở đi cấp dừng ở 100
+// nhưng máu, công mỗi tầng tăng thêm 4% (nhân dồn), thủ tăng 2%: không có tầng cuối.
+// Phần thưởng chỉ nhận lần đầu vượt tầng: bạc, đá; tầng chia hết cho 5 thêm nguyên liệu; Tháp chủ thêm một món đồ (phẩm như quái tinh anh).
+// Tên quân giữ tháp theo hình dạng (người hay thú), đổi luân phiên theo tầng
+const TOWER_GUARDS = {
+  soldier: ['Hắc Y Vệ', 'Kim Cương Vệ', 'Ngân Thương Vệ', 'Thiết Giáp Vệ'],
+  archer: ['Truy Hồn Tiễn', 'Xuyên Vân Tiễn', 'Lạc Nhạn Cung'],
+  officer: ['Thanh Phong Khách', 'Âm Phong Khách', 'Bạch Cốt Tán Nhân', 'Huyết Thủ Đao'],
+  tiger: ['Huyết Văn Hổ', 'Bạch Ngạch Hổ', 'Hắc Sơn Hổ'],
+  snake: ['Độc Mãng', 'Xích Luyện Xà', 'Thanh Lân Xà'],
+  boar: ['Thiết Bối Trư', 'Cuồng Sơn Trư'],
+};
+const TOWER_LORDS = ['Thủ Tháp Lão Quái', 'Vô Diện Tôn Giả', 'Cửu U Ma Quân', 'Bắc Minh Kiếm Thánh', 'Thiên Lang Vương'];
+const TOWER_LOOKS = [{ kind: 'soldier' }, { kind: 'archer' }, { beast: 'tiger' }, { kind: 'officer' }, { beast: 'snake' }, { kind: 'soldier' }, { beast: 'boar' }, { kind: 'officer' }, { kind: 'archer' }];
+export const towerLevel = (floor) => Math.min(MAX_LEVEL, floor + 1);
+export const isTowerLord = (floor) => floor % 10 === 0;
+export function towerFoe(floor) {
+  const n = Math.max(1, floor | 0);
+  const level = towerLevel(n);
+  const lord = isTowerLord(n);
+  const element = ELEM_ROTATION[(n * 2) % 3];
+  const base = lord ? { kind: 'lord', look: (n / 10) % 8 } : { ...TOWER_LOOKS[n % TOWER_LOOKS.length] };
+  if (!base.beast) base.look = (n * 5) % 8;
+  const names = TOWER_GUARDS[base.beast || base.kind];
+  const name = lord ? TOWER_LORDS[(n / 10 - 1) % TOWER_LORDS.length] : names[Math.floor(n / TOWER_LOOKS.length) % names.length];
+  const ease = n < 9 ? 0.55 + 0.05 * n : 1; // vài tầng đầu nhẹ tay như làng tân thủ
+  const e = makeEnemy({ name, level, element, tier: Math.min(11, Math.floor(level / 9)), look: base, rank: lord ? 'boss' : 'tower', ease });
+  const over = Math.max(0, n - 99);
+  if (over) {
+    e.hp = Math.round(e.hp * 1.04 ** over);
+    e.atk = Math.round(e.atk * 1.04 ** over);
+    e.def = Math.round(e.def * 1.02 ** over);
+  }
+  e.floor = n;
+  return e;
+}
+export function towerReward(floor) {
+  const n = Math.max(1, floor | 0);
+  const level = towerLevel(n);
+  const lord = isTowerLord(n);
+  const grade = Math.min(MAX_STONE, 1 + Math.floor((n - 1) / 10));
+  return {
+    coins: Math.round((40 + 12 * level + 4 * Math.max(0, n - 99)) * (lord ? 4 : 1)),
+    stones: { grade, n: (lord ? 4 : 1) + Math.floor(Math.max(0, n - 100) / 20) },
+    mats: n % 5 === 0 ? { grade: matGrade(level), n: lord ? 6 : 3 } : null,
+    gear: lord ? { tier: dropTier(level) } : null,
+  };
+}

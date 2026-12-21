@@ -27,6 +27,10 @@
 .btn.tiny.auto.on .auto-dot { background: #2fb85a; box-shadow: 0 0 0 1.5px #fff8d0, 0 0 6px #4af07a; animation: autoPulse 1s ease-in-out infinite; }
 @keyframes autoPulse { 50% { opacity: .35; } }
 .btn.tiny.auto.on { color: #3a1a08; text-shadow: none; background: linear-gradient(180deg, #fff0b4, #f2b03a); border-color: #fff0b4; }
+.battle-btns .btn[hidden] { display: none; }
+/* ×2: hiện khi đang Tự đánh, bật thì đỏ cam */
+.btn.tiny.fast { font-weight: 900; min-width: 38px; }
+.btn.tiny.fast.on { color: #fff; text-shadow: 0 1px 0 rgba(0, 0, 0, .35); background: linear-gradient(180deg, #ff9a5a, #d8401e); border-color: #ffd0a8; }
 .battle.land .battle-title { display: none; }
 
 /* ---------- Nhân vật ---------- */

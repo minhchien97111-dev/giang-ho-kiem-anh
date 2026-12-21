@@ -2,7 +2,8 @@
 import { boltFrame } from './boltFrame.js';
 import {
   GAME_TITLE, itemName, CLASSES, ELEMENTS, ELEMENT_RULE, SKILLS, ITEMS, TERRITORIES, TITLES, SKILL_UNLOCK_LEVELS, MAX_CONSUMABLE,
-  MAX_ENERGY, skillBars, ARENA_NAMES, ARENA_STAKES, ARENA_KINDS, xpToNext, makeEnemy, battleMode, titleFor,
+  MAX_ENERGY, skillBars, ARENA_NAMES, arenaStakes, ARENA_KINDS, xpToNext, makeEnemy, battleMode, titleFor,
+  towerFoe, towerReward, towerLevel, isTowerLord, ladderFoe, LADDER_SIZE, LADDER_REACH, LADDER_MILESTONES, territoryRoster, ladderLevel, powerNeed,
   MAX_ENH, MAX_STONE, ENH_SLOTS, ENH_RATE, CHARMS, MERGE_N, MERGE_RATE, glowTier, stoneGrade, mergeCoins,
   MAX_LEVEL, SLOTS, SLOT_NAMES, GEAR_LEVELS, ATTRS, POINTS_PER_LEVEL, isGear, qualityOf,
   RARITY, SETS, SET_KEYS, setLineText, gearName, lineRange, MATS, MAT_KEYS, MAT_GRADES, RECIPES, CRAFT_ODDS, SET_ODDS, dismantleGain, territoryBand, matGrade,
@@ -12,8 +13,9 @@ import {
   buyItem, sellItem, sellPrice, equipItem, unlockedSkills, mapState, isConquered,
   totalStones, mergeStones, buyCharm, bestCharm, enhanceCheck, enhance, transferCheck, transferEnh,
   allGear, findGear, gearStats, gearLines, pointsLeft, pointsTotal, addPoints, autoPoints, resetPoints,
-  setCounts, setBonus, craftCheck, craft, dismantle, totalMats,
+  setCounts, setBonus, craftCheck, craft, dismantle, totalMats, powerOf as heroPower, ladderTargets,
 } from './state.js';
+import { ACHIEVEMENTS, ACH_GROUPS, achProgress, checkAchievements, achClaimable, claimAchievement } from './achieve.js';
 import { loadGame, saveGame, deleteSave, exportCode, importCode } from './save.js';
 import { initTelegram, telegramUserName, setBack, hasNativeBack, haptic, setHaptics, confirmDialog, inTelegram, onViewChange } from './tg.js';
 import { h, modal, toast, fmt, floatUp } from './ui.js';
@@ -82,7 +84,30 @@ function screen(title, back, ...content) {
   window.scrollTo(0, 0);
 }
 
-function persist() { saveGame(S); }
+// Lưu game; tiện thể ghi nhận thành tựu vừa đạt và báo một dòng
+function persist() {
+  const fresh = S ? checkAchievements(S) : [];
+  saveGame(S);
+  if (fresh.length) setTimeout(() => toast(fresh.length > 1 ? `Đạt ${fresh.length} thành tựu mới! Vào Thành tựu nhận thưởng` : `Đạt thành tựu "${fresh[0].name}"! Vào Thành tựu nhận thưởng`), 350);
+}
+
+// ---------- Lực chiến ----------
+// Mức đề nghị theo cấp quân địch (powerNeed trong data.js); k: hệ số theo loại địch
+// (tinh anh dày máu hơn, thập đại cao thủ, tháp trên tầng 99 được tăng sức)
+const RANK_NEED = { boss: 1, elite: 0.9, champ: 1.25, tower: 0.95, ladder: 0.9 };
+const needPower = (level, k = 1) => powerNeed(level, k);
+const powerCls = (p, need) => (p >= need ? 'ok' : p >= need * 0.85 ? 'warn' : 'danger');
+// Dòng "Lực chiến của bạn / đề nghị": xanh đủ sức, vàng gần đủ (từ 85%), đỏ còn yếu
+function powerLine(need) {
+  const p = heroPower(S);
+  return h('div', { class: `power-line ${powerCls(p, need)}` },
+    iconImg('swords', 16), h('span', {}, 'Lực chiến '), h('b', {}, fmt(p)),
+    h('small', {}, ` / đề nghị ${fmt(need)}`));
+}
+const powerHTML = (need) => {
+  const p = heroPower(S);
+  return `<p class="power-line ${powerCls(p, need)}">Lực chiến của bạn <b>${fmt(p)}</b> · đề nghị ${fmt(need)}</p>`;
+};
 
 const STAT_NAMES = { ...ATTRS, atk: 'Tấn Công', def: 'P.Thủ', acc: 'Chính Xác', eva: 'Né Tránh', hp: 'Sinh Lực', crit: 'Chí Mạng' };
 const STAT_ORDER = ['atk', 'def', 'hp', 'cl', 'nl', 'tp', 'tl', 'crit'];
@@ -267,7 +292,7 @@ function create() {
         S = newGame(name, classId, look);
         persist();
         await modal({
-          title: 'Năm 966',
+          title: 'Thiên Ma tái xuất',
           body: '<p class="story">Hai mươi năm trước, Thiên Ma giáo bị các đại môn phái liên thủ đánh lui về đỉnh Tuyết Sơn. Nay giáo chủ mới đã luyện thành ma công, thu nạp sơn tặc, tà phái khắp nơi. Giang hồ chia thành mười hai vùng hỗn loạn.</p><p class="story">Ở Thanh Khê Thôn, ngôi làng nhỏ ven suối, có một thiếu niên vừa học xong những đường võ đầu tiên.</p><p>Người đó là bạn. Hãy hành tẩu giang hồ, qua từng vùng đất, hạ bọn tà đồ, phá cổng sơn trại và lên tới Thiên Ma Điện đánh bại giáo chủ.</p>',
           buttons: [{ label: 'Lên đường', kind: 'primary', value: true }],
         });
@@ -350,6 +375,7 @@ function worldMap(selected = null) {
         elemTag(tt.element)),
       h('div', { class: 'wc-status' }, h('span', { class: conq ? 'gold' : '' }, status), ms ? h('span', { class: 'muted' }, ` · Rương ${ms.chests.length}/3`) : null),
       bandLine(i),
+      open ? powerLine(needPower(territoryRoster(i).boss.level)) : null,
       open
         ? h('button', { class: 'btn primary big', onclick: () => goExplore(i, true) }, conq ? 'Vào luyện công' : 'Lên đường')
         : h('p', { class: 'muted small' }, `Hãy dẹp yên ${TERRITORIES[i - 1].place} trước.`));
@@ -377,15 +403,19 @@ function goExplore(i, fresh = false) {
       { label: 'Lò rèn', icon: 'anvil', tint: '#d87a1e', go: () => enhanceScreen() },
       { label: 'Chợ', icon: 'coin', tint: '#1f9a6a', go: () => shop() },
       { label: 'Lôi đài', icon: 'swords', tint: '#8a4ae0', go: () => arena() },
+      { label: 'Tháp', icon: 'tower', tint: '#c0503a', go: () => towerScreen() },
+      { label: 'Thành tựu', icon: 'trophy', tint: '#c88a12', badge: achClaimable(S) > 0, go: () => achScreen() },
       { label: 'Cài đặt', icon: 'gear', tint: '#6a6ea8', go: () => settings() },
     ],
+    // Lực chiến đề nghị khi gặp phó tướng, chủ tướng, quái tinh anh
+    powerNote: (m) => powerHTML(needPower(m.enemy.level, RANK_NEED[m.champ ? 'champ' : m.rank] || 0.9)),
   });
 }
 
 function fightMonster(m) {
   const i = session.tIndex;
   const t = TERRITORIES[i];
-  const label = m.rank === 'boss' ? 'Đại chiến' : m.rank === 'elite' ? 'Giữ cổng trại' : 'Giao tranh';
+  const label = m.rank === 'boss' ? 'Đại chiến' : m.rank === 'elite' ? 'Giữ cổng trại' : m.champ ? 'Tinh anh' : 'Giao tranh';
   fight(m.enemy, { kind: 'campaign', tIndex: i, rank: m.rank || 'normal', title: `${t.place} · ${label}`, theme: THEMES[i].id }, (r, battle) => {
     if (r.win) {
       if (m.rank !== 'boss') { m.alive = false; m.deadAt = Date.now(); } // hồi sinh sau RESPAWN_MS
@@ -422,16 +452,18 @@ function fight(enemy, ctx, back) {
 function rewardLines(r, ctx, tag = 'li') {
   const icon = (name) => iconImg(name, tag === 'li' ? 18 : 24);
   const lines = [];
-  if (r.coins) lines.push(h(tag, {}, icon('coin'), ` +${fmt(r.coins)} tiền${ctx.kind === 'arena' && r.win ? ` (gồm ${ctx.stake * 2} tiền cược)` : ''}`));
+  if (r.coins) lines.push(h(tag, {}, icon('coin'), ` +${fmt(r.coins)} tiền${ctx.kind === 'arena' && r.win ? ` (gồm ${fmt(ctx.stake * 2)} tiền cược)` : ''}`));
   if (r.xp) lines.push(h(tag, {}, icon('ngoc'), ` +${fmt(r.xp)} kinh nghiệm`));
   if (r.stones) lines.push(h(tag, { class: 'gold' }, icon(`da${r.stones.grade}`), ` +${r.stones.n} đá cấp ${r.stones.grade}`));
   for (const m of r.mats || []) lines.push(h(tag, { class: 'loot' }, icon(`mat_${m.k}`), ` +${m.n} ${matName(m.k, m.grade)}`));
   if (r.gear) lines.push(h(tag, { class: `loot qn r${r.gear.q}` }, icon(itemIcon(r.gear.id)), ` +1 ${gname(r.gear)} (${RARITY[r.gear.q].name})`));
-  if (ctx.kind === 'arena' && !r.win) lines.push(h(tag, {}, `Mất ${ctx.stake} tiền cược`));
+  if (ctx.kind === 'arena' && !r.win) lines.push(h(tag, {}, `Mất ${fmt(ctx.stake)} tiền cược`));
   if (r.levelUps) lines.push(h(tag, { class: 'gold big' }, icon('star'), ` Lên cấp ${S.level}!`));
   for (const id of r.newSkills) lines.push(h(tag, { class: 'gold' }, icon('phu'), ` Học được tuyệt chiêu: ${SKILLS[id].name}`));
   if (r.newTitle) lines.push(h(tag, { class: 'gold' }, icon('flag'), ` Danh hiệu mới: ${r.newTitle}`));
   if (r.gateOpened) lines.push(h(tag, { class: 'gold' }, icon('swords'), ' Cổng trại đã mở!'));
+  if (r.floor) lines.unshift(h(tag, { class: 'gold big' }, icon('tower'), ` Vượt tầng ${r.floor}!`));
+  if (r.rankTo) lines.unshift(h(tag, { class: 'gold big' }, icon('trophy'), ` Lên hạng ${r.rankTo}!${r.ladderCoins ? ` (thưởng ${fmt(r.ladderCoins)} tiền)` : ''}`));
   return lines;
 }
 
@@ -464,8 +496,10 @@ async function showResult(battle, enemy, ctx, back) {
     ? [{ label: 'Tiếp tục', kind: 'primary', value: 'back' }]
     : [{ label: 'Về', value: 'back' }, { label: 'Đánh lại', kind: 'primary', value: 'retry' }];
   if ((ctx.kind === 'arena' && !r.win) || battle.surrendered) buttons.splice(1, 1);
+  if (ctx.kind === 'tower' && r.win) buttons.splice(0, 1, { label: 'Về tháp', value: 'back' }, { label: `Lên tầng ${ctx.floor + 1}`, kind: 'primary', value: 'next' });
   const v = await modal({ title: r.win ? 'Chiến thắng!' : 'Thất bại', body, buttons });
   if (v === 'retry') return fight(enemy, ctx, back);
+  if (v === 'next') return towerFight(ctx.floor + 1);
   back(r, battle);
 }
 
@@ -483,23 +517,26 @@ function rollArena() {
 }
 function arena(drill = false) { // drill: quay lại ngay phần sân tập ở cuối trang
   if (!arenaPool) rollArena();
+  const stakes = arenaStakes(S.level);
   const cards = arenaPool.map((e) => h('div', { class: 'stage' },
     h('div', { class: `stage-sprite e-${e.element}` }, portrait(e.look, e.element, 76, { facing: -1, crop: 'bust' })),
     h('div', { class: 'stage-info' },
       h('b', {}, `Hiệp khách ${e.name}`),
       h('div', { class: 'small' }, `Cấp ${e.level} · `, elemTag(e.element)),
-      h('div', { class: 'stakes' }, ARENA_STAKES.map((st) => h('button', {
+      h('div', { class: 'stakes' }, stakes.map((st) => h('button', {
         class: 'btn tiny', disabled: S.coins < st,
         onclick: () => {
           if (!placeArenaStake(S, st)) return toast('Không đủ tiền cược');
           persist();
           const enemy = e;
           arenaPool = null;
-          fight(enemy, { kind: 'arena', stake: st, title: `Lôi đài · cược ${st} tiền`, theme: 'thanh', mood: 'dawn' }, arena);
+          fight(enemy, { kind: 'arena', stake: st, title: `Lôi đài · cược ${fmt(st)} tiền`, theme: 'thanh', mood: 'dawn' }, () => arena());
         },
-      }, iconImg('coin', 12), ` ${st}`))))));
+      }, iconImg('coin', 12), ` ${fmt(st)}`))))));
   screen('Lôi đài', hub,
-    h('div', { class: 'banner-art' }, iconImg('swords', 34), h('p', {}, 'Thách đấu hiệp khách giang hồ. Thắng nhận lại gấp đôi tiền cược cùng kinh nghiệm. Thua mất tiền cược.')),
+    ladderPanel(),
+    h('h3', {}, 'Đấu cược'),
+    h('p', { class: 'muted small' }, 'Thách đấu hiệp khách giang hồ. Thắng nhận lại gấp đôi tiền cược cùng kinh nghiệm, thua mất tiền cược. Mức cược tăng theo cấp của bạn.'),
     h('div', { class: 'notice' }, `Thành tích: ${S.arena.wins} thắng · ${S.arena.losses} thua`),
     h('div', { class: 'stages' }, cards),
     h('button', { class: 'btn', onclick: () => { rollArena(); arena(); } }, 'Đổi đối thủ'),
@@ -513,6 +550,121 @@ function arena(drill = false) { // drill: quay lại ngay phần sân tập ở 
       h('span', { class: `stage-sprite e-${f.element}` }, portrait(f.look, f.element, 76, { facing: -1, crop: 'bust' })),
       h('b', {}, f.name)))));
   if (drill) app.querySelector('.drill-hero').scrollIntoView({ block: 'center' });
+}
+
+// ---------- Bảng xếp hạng (phần đầu trang Lôi đài) ----------
+// 100 hiệp khách cố định; thách đấu người xếp trên mình tối đa LADDER_REACH hạng. Thắng thì lấy hạng của họ.
+// Lần đầu lên một hạng mới nhận thưởng tiền, qua các mốc top 50, 20, 10, 3, 1 thưởng lớn. Thua không mất gì.
+const ladderPower = (e) => needPower(e.level, RANK_NEED.ladder * (e.ladder <= 10 ? 1 + 0.04 * (11 - e.ladder) : 1) * (ladderLevel(e.ladder) > MAX_LEVEL ? 1.05 : 1));
+function ladderPanel() {
+  const rank = S.ladder.rank;
+  const out = rank > LADDER_SIZE;
+  const next = Object.keys(LADDER_MILESTONES).map(Number).sort((a, b) => b - a).find((m) => m < S.ladder.best);
+  const rows = ladderTargets(S).map((r) => {
+    const e = ladderFoe(r);
+    const need = ladderPower(e);
+    return h('button', { class: `lad-row e-${e.element} ${r <= 10 ? 'top' : ''}`, onclick: () => ladderChallenge(r) },
+      h('span', { class: 'lad-rank' }, String(r)),
+      h('span', { class: `lad-face stage-sprite e-${e.element}` }, portrait(e.look, e.element, 44, { facing: -1, crop: 'face' })),
+      h('span', { class: 'lad-info' }, h('b', {}, e.name), h('small', {}, `Cấp ${e.level} · ${ELEMENTS[e.element].name}`)),
+      h('span', { class: `lad-pow ${powerCls(heroPower(S), need)}` }, iconImg('swords', 13), ` ${fmt(need)}`));
+  });
+  return h('div', { class: 'ladder' },
+    h('div', { class: 'lad-head' },
+      h('div', { class: 'lad-me' }, h('small', {}, 'Hạng của bạn'), h('b', {}, out ? 'Chưa có hạng' : `${rank}`)),
+      h('div', { class: 'lad-me' }, h('small', {}, 'Lực chiến'), h('b', {}, fmt(heroPower(S)))),
+      h('div', { class: 'lad-me' }, h('small', {}, next ? `Thưởng top ${next}` : 'Thiên hạ đệ nhất'), h('b', {}, next ? `${fmt(LADDER_MILESTONES[next])}` : '—'))),
+    rows.length
+      ? h('div', { class: 'lad-list' }, rows)
+      : h('p', { class: 'notice' }, 'Bạn đã đứng đầu bảng xếp hạng. Thiên hạ không còn ai là đối thủ!'),
+    h('p', { class: 'muted small' }, `Được thách đấu ${LADDER_REACH} hạng trên mình. Thắng đổi hạng với đối thủ, lần đầu lên hạng mới nhận thưởng tiền; thua không mất gì. Số bên phải là Lực chiến nên có.`));
+}
+async function ladderChallenge(r) {
+  const e = ladderFoe(r);
+  const need = ladderPower(e);
+  const ok = await modal({
+    title: `Hạng ${r} · ${e.name}`,
+    body: `<p class="story">${r <= 10 ? 'Một trong thập đại cao thủ. Ra tay không chút nương tình.' : 'Hiệp khách có tên trên bảng, sẵn sàng tiếp chiêu.'}</p><p>Cấp ${e.level} · hệ ${ELEMENTS[e.element].name}</p>${powerHTML(need)}`,
+    buttons: [{ label: 'Thôi', value: false }, { label: 'Thách đấu', kind: 'primary', value: true }],
+  });
+  if (!ok) return;
+  fight(e, { kind: 'ladder', ladder: r, title: `Xếp hạng · hạng ${r}`, theme: 'thanh', mood: 'dawn' }, () => arena());
+}
+
+// ---------- Thông Thiên Tháp ----------
+// Không có tầng cuối: mỗi tầng một quân giữ tháp, tầng sau mạnh hơn tầng trước; 10 tầng một Tháp chủ (đánh liên tục như chủ tướng).
+// Chỉ đánh được tầng kế tiếp; thua thì đánh lại, không mất gì. Thưởng nhận một lần khi vượt tầng.
+const towerPower = (n) => needPower(towerLevel(n), (isTowerLord(n) ? RANK_NEED.boss : RANK_NEED.tower) * 1.045 ** Math.max(0, n - 99));
+function towerScreen() {
+  const n = S.tower.best + 1;
+  const e = towerFoe(n);
+  const need = towerPower(n);
+  const tw = towerReward(n);
+  const lord = isTowerLord(n);
+  const rw = [
+    h('li', {}, iconImg('coin', 18), ` ${fmt(tw.coins)} tiền`),
+    h('li', { class: 'gold' }, iconImg(`da${tw.stones.grade}`, 18), ` ${tw.stones.n} đá cấp ${tw.stones.grade}`),
+    tw.mats ? h('li', { class: 'loot' }, iconImg('mat_ht', 18), ` ${tw.mats.n}×2 nguyên liệu cấp ${tw.mats.grade}`) : null,
+    tw.gear ? h('li', { class: 'loot qn r3' }, iconImg('bag', 18), ' 1 món trang bị (có thể ra đồ quý)') : null,
+  ];
+  // Năm tầng kế tiếp, tầng Tháp chủ tô đỏ
+  const ladder = h('div', { class: 'tw-floors' }, Array.from({ length: 5 }, (_, k) => n + 4 - k).map((f) =>
+    h('div', { class: `tw-floor ${f === n ? 'cur' : ''} ${isTowerLord(f) ? 'lord' : ''}` }, h('b', {}, `Tầng ${f}`), h('small', {}, isTowerLord(f) ? 'Tháp chủ' : `Cấp ${towerLevel(f)}`))),
+  h('div', { class: 'tw-floor done' }, h('b', {}, S.tower.best ? `Đã vượt ${S.tower.best} tầng` : 'Chân tháp')));
+  screen('Thông Thiên Tháp', hub,
+    h('div', { class: 'tw-hero' },
+      h('div', { class: 'tw-art' }),
+      h('div', { class: 'tw-title' }, h('small', {}, 'Tầng'), h('b', {}, String(n)), h('small', {}, `Cao nhất: ${S.tower.best}`))),
+    h('div', { class: 'tw-main' },
+      ladder,
+      h('div', { class: `tw-foe ${lord ? 'lord' : ''}` },
+        h('div', { class: `stage-sprite e-${e.element}` }, portrait(e.look, e.element, 92, { facing: -1, crop: 'bust' })),
+        h('b', {}, lord ? `Tháp chủ ${e.name}` : e.name),
+        h('div', { class: 'small' }, `Cấp ${e.level} · `, elemTag(e.element)),
+        lord ? h('div', { class: 'small warn' }, 'Đánh liên tục như chủ tướng') : null,
+        powerLine(need))),
+    h('h3', {}, `Thưởng vượt tầng ${n}`),
+    h('ul', { class: 'rewards' }, rw),
+    h('button', { class: 'btn primary big', onclick: () => towerFight(n) }, `Khiêu chiến tầng ${n}`),
+    h('p', { class: 'muted small' }, 'Tháp không có tầng cuối, tầng sau mạnh hơn tầng trước. Mỗi 10 tầng có một Tháp chủ. Thua thì đánh lại, không mất gì; thưởng chỉ nhận lần đầu vượt tầng.'));
+}
+function towerFight(n) {
+  if (n !== S.tower.best + 1) return towerScreen();
+  const e = towerFoe(n);
+  fight(e, { kind: 'tower', floor: n, title: `Tháp · tầng ${n}`, theme: 'loiam', mood: 'dusk' }, () => towerScreen());
+}
+
+// ---------- Thành tựu ----------
+let achGroup = 'fight';
+function achScreen() {
+  checkAchievements(S);
+  const list = ACHIEVEMENTS.filter((a) => a.group === achGroup).map((a) => achProgress(S, a));
+  // Đã đạt mà chưa nhận lên đầu, đã nhận xuống cuối
+  list.sort((x, y) => (x.done && !x.got ? 0 : x.got ? 2 : 1) - (y.done && !y.got ? 0 : y.got ? 2 : 1));
+  const count = (g) => ACHIEVEMENTS.filter((a) => a.group === g && S.ach.done.includes(a.id) && !S.ach.got.includes(a.id)).length;
+  const done = S.ach.done.length;
+  const rows = list.map(({ a, v, done: ok, got }) => h('div', { class: `ach ${ok ? 'ok' : ''} ${got ? 'got' : ''}` },
+    h('span', { class: 'ach-ico' }, iconImg(got ? 'trophy' : ok ? 'star' : 'trophy', 30, `ic ${ok ? '' : 'dim'}`)),
+    h('div', { class: 'ach-info' },
+      h('b', {}, a.name),
+      h('small', {}, a.desc),
+      h('div', { class: 'ach-bar' }, h('i', { style: { width: `${(v / a.need) * 100}%` } }), h('span', {}, `${fmt(v)}/${fmt(a.need)}`)),
+      h('div', { class: 'ach-rw' }, iconImg('coin', 14), ` ${fmt(a.reward.coins)}`, a.reward.stone ? [' · ', iconImg(`da${a.reward.stone[0]}`, 14), ` ${a.reward.stone[1]} đá ${a.reward.stone[0]}`] : null)),
+    got ? h('span', { class: 'ach-tag' }, 'Đã nhận')
+      : h('button', { class: `btn tiny ${ok ? 'primary' : ''}`, disabled: !ok, onclick: () => {
+        const res = claimAchievement(S, a.id);
+        if (!res.ok) return toast(res.reason);
+        haptic('success');
+        persist();
+        toast(`Nhận ${fmt(a.reward.coins)} tiền${a.reward.stone ? `, ${a.reward.stone[1]} đá cấp ${a.reward.stone[0]}` : ''}`);
+        achScreen();
+      } }, ok ? 'Nhận' : 'Chưa đạt')));
+  screen('Thành tựu', hub,
+    h('div', { class: 'notice' }, `Đã đạt ${done}/${ACHIEVEMENTS.length} thành tựu`),
+    h('div', { class: 'tabs ach-tabs' }, ACH_GROUPS.map(([g, label]) => h('button', {
+      class: `tab ${g === achGroup ? 'on' : ''}`, onclick: () => { achGroup = g; haptic('select'); achScreen(); },
+    }, label, count(g) ? h('span', { class: 'tab-badge' }, String(count(g))) : null))),
+    h('div', { class: 'ach-list' }, rows));
 }
 
 // ---------- Sân tập: thử từng loại địch, không mất tiền, không tính thắng thua ----------
@@ -899,6 +1051,7 @@ function character(keep = false) {
   const bar = (cls, ico, text, p) => h('div', { class: `cv-bar ${cls}` }, iconImg(ico, 16), h('div', { class: 'cv-track' }, h('i', { style: `width:${p}%` }), h('span', {}, text)));
   const left = h('div', { class: 'cv-panel cv-hero' },
     h('div', { class: 'cv-name' }, elemTag(c.element), h('b', {}, S.name), h('span', { class: 'cv-lv' }, `Cấp ${S.level}`)),
+    h('div', { class: 'cv-power' }, iconImg('swords', 18), h('span', {}, 'Lực chiến'), h('b', {}, fmt(heroPower(S)))),
     h('div', { class: 'cv-doll' },
       h('div', { class: 'cv-col' }, LEFT_SLOTS.map(slotCell)),
       h('div', { class: `cv-figure e-${c.element}` }, createActor(heroLook(), c.element, { size: 158, state: 'idle', enh: weaponPlus() }).el),

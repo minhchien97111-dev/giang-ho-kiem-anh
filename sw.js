@@ -1,12 +1,12 @@
-// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.14.8, bản 6e8d583d1782, 203 tệp.
+// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.15.0, bản 003222df05e9, 204 tệp.
 // Mở lần đầu: tải sẵn mọi tệp. Có bản mới: chỉ tải các tệp đã đổi (so mã băm), tệp khác lấy lại từ bản cũ.
 // Khi chơi: mã (html, js, css) lấy bản mới nếu có mạng (chờ tối đa 3 giây), ảnh lấy từ máy.
-const VERSION = '6e8d583d1782';
+const VERSION = '003222df05e9';
 const CACHE = 'giang-ho-' + VERSION;
 const FILES = {
   "./": 'ed26737903',
-  "css/battle.css": '8c4f07497f',
-  "css/style.css": 'd1c65b7823',
+  "css/battle.css": 'a88b08204c',
+  "css/style.css": '9600bec049',
   "img/app/apple-touch-icon.png": 'a0fa11c79f',
   "img/app/icon-192.png": 'af913f5891',
   "img/app/icon-512.png": '0f1036a12b',
@@ -174,6 +174,7 @@ const FILES = {
   "img/vk_hoa.png": '171f4924d3',
   "img/vk_loi.png": 'e152b6f8ee',
   "img/vk_thuy.png": 'c9cc5b783e',
+  "js/achieve.js": 'ae64bb0d19',
   "js/art/actor.js": '510c78e337',
   "js/art/atlas.js": '0e5b964504',
   "js/art/backdrops.js": '4912226cc9',
@@ -182,7 +183,7 @@ const FILES = {
   "js/art/draw.js": 'be5f0bd0ce',
   "js/art/fx.js": '0d6874b0b7',
   "js/art/glow.js": '60ba1270d5',
-  "js/art/icons.js": '9109fffd6d',
+  "js/art/icons.js": 'd533e870a9',
   "js/art/people.js": '9b9cc70c17',
   "js/art/props.js": '8b5a4546c5',
   "js/art/scenery.js": '6f0c5829dd',
@@ -191,21 +192,21 @@ const FILES = {
   "js/art/sprites.js": 'fcfcec10a3',
   "js/art/weapons.js": '496c11faea',
   "js/art/worldmap.js": '9bad41e70d',
-  "js/battle.js": 'c2dc0ae670',
-  "js/battleView.js": 'af13a0026f',
-  "js/board.js": '553a675438',
+  "js/battle.js": 'a01d02101d',
+  "js/battleView.js": 'b1f30ebf52',
+  "js/board.js": '120847c86b',
   "js/boltFrame.js": 'dcc6bfcc90',
-  "js/data.js": '5b89ca88c1',
-  "js/explore.js": '79a38a7ce6',
+  "js/data.js": '720394874b',
+  "js/explore.js": 'aa7f3d28be',
   "js/level.js": 'd8649d00d2',
-  "js/main.js": '85085da103',
+  "js/main.js": 'bc45f0a894',
   "js/rng.js": 'ac7004acd1',
   "js/save.js": '121e43778b',
-  "js/state.js": '730cf67311',
+  "js/state.js": 'ba9bc310aa',
   "js/tg.js": '5186905c55',
   "js/ui.js": '6e3e8c0b31',
   "js/update.js": '874665738e',
-  "js/version.js": '8ba6bfd41b',
+  "js/version.js": '696b7cbab3',
   "manifest.webmanifest": '9a6dc9bc3b',
 };
 const SCOPE = new URL(self.registration.scope);

@@ -172,6 +172,26 @@ export function clearAndCollapse(grid, groups, rng, types) {
   return { removed, moves, spawns };
 }
 
+// Thử một nước đi trên bản sao bàn cờ (cho AI tính trước): xoá các bộ, cho ô rơi, lặp đến hết liên hoàn.
+// Ô mới rơi từ trên xuống chưa biết là gì nên để trống (null), vì vậy chỉ đếm những bộ chắc chắn xảy ra.
+// Trả về { steps: [[nhóm của lần ăn 1], [nhóm liên hoàn 2], ...], grid: bàn sau nước đi }.
+export function previewMove(grid, a, b) {
+  const g = grid.map((row) => row.slice());
+  swapCells(g, a, b);
+  const steps = [];
+  let groups = findGroups(g);
+  while (groups.length && steps.length < 12) {
+    steps.push(groups);
+    for (const gr of groups) for (const [r, c] of gr.cells) g[r][c] = null;
+    for (let c = 0; c < g[0].length; c++) {
+      let w = g.length - 1;
+      for (let r = g.length - 1; r >= 0; r--) if (g[r][c]) { const t = g[r][c]; g[r][c] = null; g[w--][c] = t; }
+    }
+    groups = findGroups(g);
+  }
+  return { steps, grid: g };
+}
+
 // Xáo trộn loại ô (giữ id) đến khi không có bộ 3 sẵn và có nước đi
 export function shuffleGrid(grid, rng, types) {
   const rows = grid.length;

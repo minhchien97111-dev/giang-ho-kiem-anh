@@ -2,9 +2,10 @@
 import {
   SAVE_VERSION, CLASSES, BASE_CRIT, ITEMS, SKILL_UNLOCK_LEVELS, MAX_LEVEL, MAX_CONSUMABLE, TERRITORIES,
   MAX_ENH, MAX_STONE, ENH_SLOTS, ENH_STONES, CHARMS, MERGE_N, MERGE_RATE, SLOTS, ATTRS, POINTS_PER_LEVEL, CRIT_CAP, GEAR_LEVELS, isGear,
-  RARITY, CRAFT_ODDS, DROP_ODDS, SET_ODDS, SETS, SET_KEYS, MAT_KEYS, MAT_GRADES, craftCost, dismantleGain, rollRarity,
+  RARITY, CRAFT_ODDS, DROP_ODDS, CHAMP_DROP_ODDS, SET_ODDS, SETS, SET_KEYS, MAT_KEYS, MAT_GRADES, craftCost, dismantleGain, rollRarity,
   xpToNext, statsForLevel, titleFor, enhStats, enhCoins, enhChance, enhFloor, protectTier, transferTier, stoneFor, mergeCoins, chestReward,
-  GEAR_MAIN, SUB_KEYS, rollGear, midGear, lineRange, enhLine,
+  GEAR_MAIN, SUB_KEYS, rollGear, midGear, lineRange, enhLine, refGear, combatPower,
+  LADDER_SIZE, LADDER_REACH, ladderReward, towerReward, dropTier,
 } from './data.js';
 import { makeRng } from './rng.js';
 
@@ -37,8 +38,12 @@ export function newGame(name, classId, look = 0) {
     progress: {},                     // territoryId -> 0 chưa đánh, 1 đã mở cổng trại, 3 đã bình định
     maps: {},                         // territoryId -> { gate: bool, chests: [id...] }
     arena: { wins: 0, losses: 0 },
-    stats: { battles: 0, wins: 0 },
-    settings: { haptics: true },
+    ladder: { rank: LADDER_SIZE + 1, best: LADDER_SIZE + 1 }, // hạng trên bảng Lôi đài (101: chưa vào bảng)
+    tower: { best: 0 },               // tầng cao nhất đã vượt ở Thông Thiên Tháp
+    ach: { done: [], got: [] },       // thành tựu đã đạt / đã nhận thưởng
+    // champs: quái tinh anh đã hạ; crits: đòn chí mạng; maxCombo: liên hoàn dài nhất (số đợt ăn); bigGroup: bộ to nhất; bestQ: phẩm đồ chế tốt nhất
+    stats: { battles: 0, wins: 0, champs: 0, crits: 0, maxCombo: 0, bigGroup: 0, bestQ: -1 },
+    settings: { haptics: true, fast2: false },
   };
 }
 
@@ -136,6 +141,22 @@ export function totalStats(s) {
   return { ...st, attr, coinMult: 1, xpMult: 1 };
 }
 
+// Lực chiến của nhân vật (xem combatPower)
+export const powerOf = (s) => combatPower(totalStats(s), s.level);
+// Mức cường hoá của nhân vật mẫu theo cấp (người chơi chăm cường hoá vừa phải)
+export const refPlus = (level) => Math.min(MAX_ENH, Math.floor(level / 8) + 1);
+// Nhân vật mẫu cùng hệ để tính Lực chiến đề nghị: đúng cấp, cộng điểm nhanh, đủ 6 món bậc cao nhất mặc được,
+// phẩm Hiếm, chỉ số giữa khoảng, cường hoá refPlus; đã dẹp yên `conquered` vùng (danh hiệu)
+export function refPlayer(classId, level, conquered = 0, { q = 1, plus = refPlus(level) } = {}) {
+  const s = newGame('Mẫu', classId);
+  s.level = Math.max(1, Math.min(MAX_LEVEL, level));
+  autoPoints(s);
+  const t = GEAR_LEVELS.filter((L) => L <= s.level).length - 1;
+  SLOTS.forEach((slot, i) => { const id = `${slot}_${t}`; s.equip[slot] = { u: i + 1, id, plus: t ? plus : Math.min(plus, 3), q, st: refGear(id, q) }; });
+  TERRITORIES.slice(0, conquered).forEach((tt) => { s.progress[tt.id] = 3; });
+  return s;
+}
+
 // Thông số để đưa vào Battle
 export function playerSpec(s) {
   const t = totalStats(s);
@@ -143,7 +164,7 @@ export function playerSpec(s) {
   return {
     name: s.name, element: c.element, level: s.level,
     hp: t.hp, atk: t.atk, def: t.def, acc: t.acc, eva: t.eva, crit: t.crit, energy: 0,
-    skills: unlockedSkills(s), passive: c.passive,
+    skills: unlockedSkills(s), passive: c.passive, smart: 2, // nút Tự đánh của ta cũng tính trước như quân khôn
   };
 }
 
@@ -238,12 +259,35 @@ export function applyBattleResult(s, battle, ctx, rng) {
       r.mats = MAT_KEYS.filter((k) => got[k]).map((k) => ({ k, grade: md.grade, n: got[k] }));
     }
     const gd = ctx.kind === 'campaign' ? ctx.enemy.reward.gear : null;
-    if (gd && rng() < gd.chance) r.gearDrop = { id: `${SLOTS[Math.floor(rng() * SLOTS.length)]}_${gd.tier}`, q: rollRarity(DROP_ODDS, rng) };
+    if (gd && rng() < gd.chance) r.gearDrop = { id: `${SLOTS[Math.floor(rng() * SLOTS.length)]}_${gd.tier}`, q: rollRarity(ctx.enemy.champ ? CHAMP_DROP_ODDS : DROP_ODDS, rng) };
   }
   // Thua hay rút lui đều không nhận gì: tiền và kinh nghiệm nhặt trong trận cũng mất
   if (ctx.kind === 'arena') {
     if (win) { r.coins += ctx.stake * 2; s.arena.wins++; }
     else s.arena.losses++;
+  }
+  // Thông Thiên Tháp: lần đầu vượt tầng nhận thưởng của tầng (bạc, đá, nguyên liệu, Tháp chủ rơi một món đồ)
+  if (ctx.kind === 'tower' && win && ctx.floor > s.tower.best) {
+    const tw = towerReward(ctx.floor);
+    s.tower.best = ctx.floor;
+    r.floor = ctx.floor;
+    r.coins += tw.coins;
+    r.stones = { ...tw.stones };
+    if (tw.mats) {
+      const keys = [...MAT_KEYS].sort(() => rng() - 0.5).slice(0, 2);
+      r.mats = keys.map((k) => ({ k, grade: tw.mats.grade, n: tw.mats.n }));
+    }
+    if (tw.gear) r.gearDrop = { id: `${SLOTS[Math.floor(rng() * SLOTS.length)]}_${tw.gear.tier}`, q: rollRarity(CHAMP_DROP_ODDS, rng) };
+  }
+  // Bảng xếp hạng: thắng hiệp khách xếp trên thì lấy hạng của họ; lần đầu lên hạng mới nhận bạc thưởng
+  if (ctx.kind === 'ladder') {
+    if (win && ctx.ladder < s.ladder.rank) {
+      r.rankFrom = s.ladder.rank;
+      r.rankTo = ctx.ladder;
+      if (ctx.ladder < s.ladder.best) { r.ladderCoins = ladderReward(s.ladder.best, ctx.ladder); r.coins += r.ladderCoins; s.ladder.best = ctx.ladder; }
+      s.ladder.rank = ctx.ladder;
+    }
+    if (win) s.arena.wins++; else s.arena.losses++;
   }
   // Lại quả: tiền cược đã trừ lúc vào trận (xem placeArenaStake)
   s.coins += r.coins;
@@ -268,6 +312,10 @@ export function applyBattleResult(s, battle, ctx, rng) {
   }
   s.stats.battles++;
   if (win) s.stats.wins++;
+  if (win && ctx.enemy.champ) s.stats.champs = (s.stats.champs || 0) + 1;
+  s.stats.crits = (s.stats.crits || 0) + (battle.stats?.crits || 0);
+  s.stats.maxCombo = Math.max(s.stats.maxCombo || 0, battle.stats?.maxCombo || 0);
+  s.stats.bigGroup = Math.max(s.stats.bigGroup || 0, battle.stats?.bigGroup || 0);
   r.consumablesLeft = { ...battle.items };
   s.consumables = { ...s.consumables, ...battle.items };
   r.newSkills = unlockedSkills(s).filter((id) => !skillsBefore.includes(id));
@@ -275,6 +323,13 @@ export function applyBattleResult(s, battle, ctx, rng) {
   r.newTitle = titleAfter !== titleBefore ? titleAfter : null;
   s.updated = Date.now();
   return r;
+}
+
+// Hiệp khách được thách đấu: tối đa LADDER_REACH hạng trên mình (đang ở hạng 1 thì không còn ai)
+export function ladderTargets(s) {
+  const out = [];
+  for (let r = s.ladder.rank - 1; r >= Math.max(1, s.ladder.rank - LADDER_REACH); r--) out.push(r);
+  return out;
 }
 
 export function placeArenaStake(s, stake) {
@@ -361,6 +416,7 @@ export function craft(s, slot, t, rng) {
   const q = rollRarity(CRAFT_ODDS, rng);
   const set = rng() < SET_ODDS[q] ? SET_KEYS[Math.floor(rng() * SET_KEYS.length)] : null;
   const gear = gainGear(s, `${slot}_${t}`, 0, q, set, rng);
+  s.stats.bestQ = Math.max(s.stats.bestQ ?? -1, q);
   s.updated = Date.now();
   return { ok: true, gear };
 }
@@ -571,7 +627,14 @@ export function sanitize(s) {
   out.at = Number.isInteger(s.at) && s.at >= 0 && s.at < TERRITORIES.length ? s.at : 0;
   out.arena = { ...fresh.arena, ...s.arena };
   out.stats = { ...fresh.stats, ...s.stats };
+  for (const k of Object.keys(fresh.stats)) out.stats[k] = Number.isFinite(+out.stats[k]) ? Math.floor(+out.stats[k]) : fresh.stats[k];
   out.settings = { ...fresh.settings, ...s.settings };
+  const rank = (v) => Math.max(1, Math.min(LADDER_SIZE + 1, Math.floor(+v) || LADDER_SIZE + 1));
+  out.ladder = { rank: rank(s.ladder?.rank), best: rank(s.ladder?.best) };
+  out.ladder.best = Math.min(out.ladder.best, out.ladder.rank);
+  out.tower = { best: Math.max(0, Math.floor(+s.tower?.best || 0)) };
+  const ids = (a) => (Array.isArray(a) ? [...new Set(a.filter((x) => typeof x === 'string'))] : []);
+  out.ach = { done: ids(s.ach?.done), got: ids(s.ach?.got) };
   // Đá: mảng 11 ô; save cũ đổi quặng sắt thành đá 1 (1 đổi 1)
   out.stones = fresh.stones.map((_, g) => (g && Number.isFinite(+s.stones?.[g]) ? Math.max(0, Math.floor(+s.stones[g])) : 0));
   if (Number.isFinite(+s.ore) && s.ore > 0) out.stones[1] += Math.floor(s.ore);
