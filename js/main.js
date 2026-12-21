@@ -21,6 +21,8 @@ import { iconImg, installOrnaments, preloadTiles } from './art/icons.js';
 import { createActor, portrait } from './art/actor.js';
 import { loadSprites, hasSprite } from './art/chars.js';
 import { startBattle } from './battleView.js';
+import { BUILD } from './version.js';
+import { startUpdateCheck } from './update.js';
 import { newSession, startExplore } from './explore.js';
 import { THEMES } from './level.js';
 import { paintTitle } from './art/scenery.js';
@@ -1187,7 +1189,7 @@ function settings() {
     h('h3', {}, 'Khác'),
     h('button', { class: 'btn', onclick: () => home() }, 'Về màn hình chào'),
     h('button', { class: 'btn danger', onclick: startNew }, 'Xóa nhân vật, chơi lại'),
-    h('p', { class: 'muted small about' }, `${GAME_TITLE} v0.14.7. Game kiếm hiệp gốc, thế giới và nhân vật hư cấu. Nhân vật, đồ, ô cờ, bản đồ và cảnh vật vẽ bằng Google Flow (Gemini).`));
+    h('p', { class: 'muted small about' }, `${GAME_TITLE} v${BUILD}. Game kiếm hiệp gốc, thế giới và nhân vật hư cấu. Nhân vật, đồ, ô cờ, bản đồ và cảnh vật vẽ bằng Google Flow (Gemini).`));
 }
 
 // ---------- Khởi động ----------
@@ -1198,5 +1200,6 @@ async function boot() {
   const tip = app.querySelector('.tagline');
   await loadSprites({ onProgress: (k) => { if (tip) tip.textContent = `Đang tải hình… ${Math.round(k * 100)}%`; } });
   home();
+  startUpdateCheck({ beforeReload: () => { if (S) persist(); } });
 }
 boot();
