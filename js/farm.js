@@ -93,3 +93,4 @@ export async function setWake(on) {
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (wantWake && document.visibilityState === 'visible') setWake(true); });
 }
+

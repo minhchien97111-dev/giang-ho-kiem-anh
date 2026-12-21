@@ -437,13 +437,9 @@ function fightMonster(m) {
       else session.hero = { x: m.x - 64, y: m.y, facing: 1 }; // đứng lùi lại trước mặt chủ tướng
       m.stun = 1500;
     } else {
+      // Thua trận: nhân vật hồi sinh ngay tại chỗ, quân địch đứng yên một lúc cho kịp lấy hơi
       m.stun = 3500;
-      if (!battle.surrendered) {
-        // Thua trận: về lối vào hồi sức, quân địch về chỗ cũ
-        session.hero = { x: session.level.entranceX, y: session.level.G, facing: 1 };
-        toast('Quân ta rút về lối vào để hồi sức');
-        if (!m.fixed) { m.x = m.home.x; m.y = m.home.y; }
-      }
+      if (!battle.surrendered && !(session.farm && session.farm.on)) toast('Nhân vật hồi sinh tại chỗ');
     }
     goExplore(i);
   });
