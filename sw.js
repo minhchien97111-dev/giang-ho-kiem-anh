@@ -1,7 +1,7 @@
-// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.15.3, bản 67d78c08a0c8, 242 tệp.
+// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.15.4, bản 146bd280ad6f, 242 tệp.
 // Mở lần đầu: tải sẵn mọi tệp. Có bản mới: chỉ tải các tệp đã đổi (so mã băm), tệp khác lấy lại từ bản cũ.
 // Khi chơi: mã (html, js, css) lấy bản mới nếu có mạng (chờ tối đa 3 giây), ảnh lấy từ máy.
-const VERSION = '67d78c08a0c8';
+const VERSION = '146bd280ad6f';
 const CACHE = 'giang-ho-' + VERSION;
 const FILES = {
   "./": 'ed26737903',
@@ -237,14 +237,14 @@ const FILES = {
   "js/explore.js": '588651986f',
   "js/farm.js": '4c90d4b862',
   "js/level.js": 'd8649d00d2',
-  "js/main.js": '6c56485b9b',
+  "js/main.js": '02cf8169ca',
   "js/rng.js": 'ac7004acd1',
   "js/save.js": '121e43778b',
   "js/state.js": 'ba9bc310aa',
   "js/tg.js": '5186905c55',
   "js/ui.js": '6e3e8c0b31',
   "js/update.js": '874665738e',
-  "js/version.js": '8d4b8be5fe',
+  "js/version.js": '62ca3e0f53',
   "manifest.webmanifest": '9a6dc9bc3b',
 };
 const SCOPE = new URL(self.registration.scope);

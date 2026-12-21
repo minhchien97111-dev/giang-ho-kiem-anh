@@ -18,7 +18,7 @@ import {
 import { farmCfg, saveFarmCfg, setWake, FARM_LOSS_STOP } from './farm.js';
 import { ACHIEVEMENTS, ACH_GROUPS, achProgress, checkAchievements, achClaimable, claimAchievement } from './achieve.js';
 import { loadGame, saveGame, deleteSave, exportCode, importCode } from './save.js';
-import { initTelegram, telegramUserName, setBack, hasNativeBack, haptic, setHaptics, confirmDialog, inTelegram, onViewChange } from './tg.js';
+import { initTelegram, telegramUserName, setBack, hasNativeBack, haptic, setHaptics, inTelegram, onViewChange } from './tg.js';
 import { h, modal, toast, fmt, floatUp } from './ui.js';
 import { iconImg, installOrnaments, preloadTiles } from './art/icons.js';
 import { createActor, portrait } from './art/actor.js';
@@ -84,6 +84,9 @@ function screen(title, back, ...content) {
   app.scrollTop = 0;
   window.scrollTo(0, 0);
 }
+
+// Hỏi lại trước việc làm mất nhân vật (chỉ dùng cho xóa nhân vật, nạp mã sao lưu), bằng hộp thoại của game
+const askSure = (title, text, yes) => modal({ title, body: h('p', {}, text), buttons: [{ label: 'Thôi', value: false }, { label: yes, kind: 'danger', value: true }] });
 
 // Lưu game; tiện thể ghi nhận thành tựu vừa đạt và báo một dòng
 function persist() {
@@ -229,7 +232,7 @@ function home() {
 
 async function startNew() {
   if (S) {
-    const ok = await confirmDialog('Xóa nhân vật hiện tại và chơi lại từ đầu?');
+    const ok = await askSure('Xóa nhân vật?', 'Xóa nhân vật hiện tại và chơi lại từ đầu? Mất hết cấp, đồ, tiền.', 'Xóa');
     if (!ok) return;
     await deleteSave();
     S = null;
@@ -869,7 +872,6 @@ function charmShop(tabs) {
       h('div', { class: 'shop-actions' }, h('button', {
         class: 'btn primary', disabled: S.coins < c.price,
         onclick: async () => {
-          if (c.price >= 50000 && !(await confirmDialog(`Mua ${c.name} giá ${fmt(c.price)} bạc?`))) return;
           const r = buyCharm(S, id);
           if (!r.ok) return toast(r.reason);
           persist(); haptic('success'); toast(`Đã mua ${c.name}`); shop();
@@ -1132,7 +1134,6 @@ function moveTab() {
       h('button', {
         class: 'btn primary big', disabled: !chk.ok,
         onclick: async () => {
-          if (!(await confirmDialog(`Chuyển +${from.plus} từ ${gname(from)} sang ${gname(to)}? ${gname(from)} sẽ về +0.`))) return;
           const r = transferEnh(S, moveFrom, moveTo);
           if (!r.ok) return toast(r.reason);
           persist(); haptic('success'); toast(`${gname(to)} đã lên +${r.plus}`);
@@ -1270,13 +1271,11 @@ async function gearInfo(u) {
   } else if (v === 'enh') {
     enhSel = u; enhK = -1; enhTab = 'up'; enhanceScreen();
   } else if (v === 'sell') {
-    if ((g.plus > 0 || (g.q || 0) >= 2) && !(await confirmDialog(`Bán ${gname(g)}${g.plus ? ` +${g.plus}` : ''} (${RARITY[g.q || 0].name}) lấy ${fmt(sellPrice(g))} bạc?`))) return;
     const r = sellItem(S, u);
     if (!r.ok) return toast(r.reason);
     persist(); haptic('success'); toast(`Đã bán ${gname(g)}`); character(true);
   } else if (v === 'dis') {
     const what = dg.mats.map((k) => `${dg.n} ${matName(k, dg.grade)}`).join(' và ');
-    if ((g.plus > 0 || (g.q || 0) >= 2) && !(await confirmDialog(`Phân rã ${gname(g)}${g.plus ? ` +${g.plus}` : ''} (${RARITY[g.q || 0].name})? Nhận lại ${what}. Cấp cường hoá sẽ mất.`))) return;
     const r = dismantle(S, u);
     if (!r.ok) return toast(r.reason);
     persist(); haptic('success'); toast(`Nhận ${what}`); character(true);
@@ -1317,7 +1316,6 @@ async function doReset() {
   const spent = pointsTotal(S) - pointsLeft(S);
   if (!spent) return toast('Chưa cộng điểm nào');
   if (!(S.items.tay_tuy > 0)) return toast('Cần Tẩy Tủy Đan, bán ở Chợ');
-  if (!(await confirmDialog(`Dùng 1 Tẩy Tủy Đan để lấy lại ${spent} điểm tiềm năng?`))) return;
   const r = resetPoints(S);
   if (!r.ok) return toast(r.reason);
   persist(); haptic('success'); toast(`Đã lấy lại ${r.back} điểm`);
@@ -1381,7 +1379,6 @@ function statsPanel() {
         class: 'btn tiny', disabled: !left,
         onclick: async () => {
           const m = Math.ceil(left * 0.6);
-          if (!(await confirmDialog(`Cộng ${left} điểm: ${m} vào ${ATTRS[c.main]}, ${left - m} vào Thể Lực?`))) return;
           autoPoints(S); persist(); haptic('success'); character(true);
         },
       }, 'Cộng nhanh'),
@@ -1449,7 +1446,7 @@ function settings() {
       class: 'btn', onclick: async () => {
         const s = importCode(imp.value);
         if (!s) return toast('Mã không hợp lệ');
-        if (!(await confirmDialog(`Nạp nhân vật ${s.name} (cấp ${s.level})? Nhân vật hiện tại sẽ bị thay thế.`))) return;
+        if (!(await askSure('Nạp mã sao lưu?', `Nạp nhân vật ${s.name} (cấp ${s.level})? Nhân vật hiện tại sẽ bị thay thế.`, 'Nạp'))) return;
         S = s; session = null; persist(); toast('Đã nạp'); hub();
       },
     }, 'Nạp mã sao lưu'),
