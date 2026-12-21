@@ -1,6 +1,6 @@
-// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Bản 17c5acf5bffd, 201 tệp.
+// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Bản c73ae50ddc01, 201 tệp.
 // Mở lần đầu: tải sẵn mọi tệp. Sau đó: mã (html, js, css) lấy bản mới nếu có mạng (chờ tối đa 3 giây), ảnh lấy từ máy.
-const VERSION = '17c5acf5bffd';
+const VERSION = 'c73ae50ddc01';
 const CACHE = 'giang-ho-' + VERSION;
 const FILES = [
   "./",

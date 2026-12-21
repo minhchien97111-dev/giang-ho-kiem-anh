@@ -437,21 +437,20 @@ async function showResult(battle, enemy, ctx, back) {
   const r = applyBattleResult(S, battle, { ...ctx, enemy }, rng);
   persist();
   if (r.win && ctx.kind === 'campaign') {
-    // Thắng quái trên map: không hiện bảng, quay lại map ngay, phần thưởng bay lên một thoáng rồi tan.
-    // Riêng lúc dẹp yên cả vùng vẫn hiện lời kết của vùng.
-    if (r.conquered) {
-      const last = ctx.tIndex === TERRITORIES.length - 1;
+    // Thắng quái trên map (kể cả chủ tướng): không hiện bảng, quay lại map ngay, phần thưởng bay lên một thoáng rồi tan.
+    // Chỉ lúc dẹp yên vùng cuối (hết game) mới hiện lời kết.
+    const lines = rewardLines(r, ctx, 'div');
+    if (r.conquered) lines.unshift(h('div', { class: 'gold big' }, iconImg('flag', 24), ` Dẹp yên ${TERRITORIES[ctx.tIndex].place}!`));
+    if (r.conquered && ctx.tIndex === TERRITORIES.length - 1) {
       await modal({
-        title: last ? 'Non sông thu về một mối' : `Dẹp yên ${TERRITORIES[ctx.tIndex].place}`,
-        body: last
-          ? '<p class="story">Độc Cô Ma Quân gục ngã, Thiên Ma Điện sụp đổ giữa trời tuyết. Các môn phái kéo nhau về Thanh Khê Thôn bái tạ vị thiếu hiệp năm nào.</p><p>Bạn được tôn làm Võ lâm minh chủ. Cảm ơn bạn đã chơi!</p>'
-          : h('p', { class: 'story done' }, TERRITORIES[ctx.tIndex].win),
+        title: 'Non sông thu về một mối',
+        body: '<p class="story">Độc Cô Ma Quân gục ngã, Thiên Ma Điện sụp đổ giữa trời tuyết. Các môn phái kéo nhau về Thanh Khê Thôn bái tạ vị thiếu hiệp năm nào.</p><p>Bạn được tôn làm Võ lâm minh chủ. Cảm ơn bạn đã chơi!</p>',
         buttons: [{ label: 'Tiếp tục', kind: 'primary', value: true }],
       });
-      if (last) { session = null; hub(); floatUp(rewardLines(r, ctx, 'div')); return; }
-    }
-    back(r, battle);
-    floatUp(rewardLines(r, ctx, 'div'));
+      session = null;
+      hub();
+    } else back(r, battle);
+    floatUp(lines);
     return;
   }
   const lines = rewardLines(r, ctx);
@@ -1188,7 +1187,7 @@ function settings() {
     h('h3', {}, 'Khác'),
     h('button', { class: 'btn', onclick: () => home() }, 'Về màn hình chào'),
     h('button', { class: 'btn danger', onclick: startNew }, 'Xóa nhân vật, chơi lại'),
-    h('p', { class: 'muted small about' }, `${GAME_TITLE} v0.14.3. Game kiếm hiệp gốc, thế giới và nhân vật hư cấu. Nhân vật, đồ, ô cờ, bản đồ và cảnh vật vẽ bằng Google Flow (Gemini).`));
+    h('p', { class: 'muted small about' }, `${GAME_TITLE} v0.14.4. Game kiếm hiệp gốc, thế giới và nhân vật hư cấu. Nhân vật, đồ, ô cờ, bản đồ và cảnh vật vẽ bằng Google Flow (Gemini).`));
 }
 
 // ---------- Khởi động ----------
