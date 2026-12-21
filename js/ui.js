@@ -37,6 +37,16 @@ export function toast(msg, kind = '') {
   toastTimer = setTimeout(() => { t.className = ''; }, 1800);
 }
 
+// Các dòng chữ bay lên một thoáng rồi tan (phần thưởng sau trận), không chặn thao tác.
+// lines: mảng phần tử (mỗi phần tử một dòng)
+export function floatUp(lines, { gap = 170, life = 2300 } = {}) {
+  if (!lines.length) return;
+  const box = h('div', { class: 'float-up' });
+  lines.forEach((el, i) => { el.style.animationDelay = `${i * gap}ms`; el.style.animationDuration = `${life}ms`; box.append(el); });
+  document.body.append(box);
+  setTimeout(() => box.remove(), (lines.length - 1) * gap + life + 100);
+}
+
 // Hộp thoại. buttons: [{label, kind, value}] → Promise trả về value
 export function modal({ title, body, buttons = [{ label: 'OK', value: true, kind: 'primary' }], dismissable = false }) {
   return new Promise((resolve) => {

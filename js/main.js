@@ -16,7 +16,7 @@ import {
 } from './state.js';
 import { loadGame, saveGame, deleteSave, exportCode, importCode } from './save.js';
 import { initTelegram, telegramUserName, setBack, hasNativeBack, haptic, setHaptics, confirmDialog, inTelegram, onViewChange } from './tg.js';
-import { h, modal, toast, fmt } from './ui.js';
+import { h, modal, toast, fmt, floatUp } from './ui.js';
 import { iconImg, installOrnaments, preloadTiles } from './art/icons.js';
 import { createActor, portrait } from './art/actor.js';
 import { loadSprites, hasSprite } from './art/chars.js';
@@ -416,39 +416,54 @@ function fight(enemy, ctx, back) {
   });
 }
 
+// Các dòng phần thưởng sau trận. tag: 'li' cho bảng kết quả, 'div' cho chữ bay
+function rewardLines(r, ctx, tag = 'li') {
+  const icon = (name) => iconImg(name, tag === 'li' ? 18 : 24);
+  const lines = [];
+  if (r.coins) lines.push(h(tag, {}, icon('coin'), ` +${fmt(r.coins)} tiền${ctx.kind === 'arena' && r.win ? ` (gồm ${ctx.stake * 2} tiền cược)` : ''}`));
+  if (r.xp) lines.push(h(tag, {}, icon('ngoc'), ` +${fmt(r.xp)} kinh nghiệm`));
+  if (r.stones) lines.push(h(tag, { class: 'gold' }, icon(`da${r.stones.grade}`), ` +${r.stones.n} đá cấp ${r.stones.grade}`));
+  for (const m of r.mats || []) lines.push(h(tag, { class: 'loot' }, icon(`mat_${m.k}`), ` +${m.n} ${matName(m.k, m.grade)}`));
+  if (r.gear) lines.push(h(tag, { class: `loot qn r${r.gear.q}` }, icon(itemIcon(r.gear.id)), ` +1 ${gname(r.gear)} (${RARITY[r.gear.q].name})`));
+  if (ctx.kind === 'arena' && !r.win) lines.push(h(tag, {}, `Mất ${ctx.stake} tiền cược`));
+  if (r.levelUps) lines.push(h(tag, { class: 'gold big' }, icon('star'), ` Lên cấp ${S.level}!`));
+  for (const id of r.newSkills) lines.push(h(tag, { class: 'gold' }, icon('phu'), ` Học được tuyệt chiêu: ${SKILLS[id].name}`));
+  if (r.newTitle) lines.push(h(tag, { class: 'gold' }, icon('flag'), ` Danh hiệu mới: ${r.newTitle}`));
+  if (r.gateOpened) lines.push(h(tag, { class: 'gold' }, icon('swords'), ' Cổng trại đã mở!'));
+  return lines;
+}
+
 async function showResult(battle, enemy, ctx, back) {
   const r = applyBattleResult(S, battle, { ...ctx, enemy }, rng);
   persist();
-  const lines = [];
-  if (r.coins) lines.push(h('li', {}, iconImg('coin', 18), ` +${fmt(r.coins)} tiền${ctx.kind === 'arena' && r.win ? ` (gồm ${ctx.stake * 2} tiền cược)` : ''}`));
-  if (r.xp) lines.push(h('li', {}, iconImg('ngoc', 18), ` +${fmt(r.xp)} kinh nghiệm`));
-  if (r.stones) lines.push(h('li', { class: 'gold' }, iconImg(`da${r.stones.grade}`, 18), ` +${r.stones.n} đá cấp ${r.stones.grade}`));
-  for (const m of r.mats || []) lines.push(h('li', { class: 'loot' }, iconImg(`mat_${m.k}`, 18), ` +${m.n} ${matName(m.k, m.grade)}`));
-  if (r.gear) lines.push(h('li', { class: `loot qn r${r.gear.q}` }, iconImg(itemIcon(r.gear.id), 18), ` +1 ${gname(r.gear)} (${RARITY[r.gear.q].name})`));
-  if (ctx.kind === 'arena' && !r.win) lines.push(h('li', {}, `Mất ${ctx.stake} tiền cược`));
-  if (r.levelUps) lines.push(h('li', { class: 'gold' }, iconImg('star', 18), ` Lên cấp ${S.level}!`));
-  for (const id of r.newSkills) lines.push(h('li', { class: 'gold' }, iconImg('phu', 18), ` Học được tuyệt chiêu: ${SKILLS[id].name}`));
-  if (r.newTitle) lines.push(h('li', { class: 'gold' }, iconImg('flag', 18), ` Danh hiệu mới: ${r.newTitle}`));
-  if (r.gateOpened) lines.push(h('li', { class: 'gold' }, iconImg('swords', 18), ' Cổng trại đã mở!'));
+  if (r.win && ctx.kind === 'campaign') {
+    // Thắng quái trên map: không hiện bảng, quay lại map ngay, phần thưởng bay lên một thoáng rồi tan.
+    // Riêng lúc dẹp yên cả vùng vẫn hiện lời kết của vùng.
+    if (r.conquered) {
+      const last = ctx.tIndex === TERRITORIES.length - 1;
+      await modal({
+        title: last ? 'Non sông thu về một mối' : `Dẹp yên ${TERRITORIES[ctx.tIndex].place}`,
+        body: last
+          ? '<p class="story">Độc Cô Ma Quân gục ngã, Thiên Ma Điện sụp đổ giữa trời tuyết. Các môn phái kéo nhau về Thanh Khê Thôn bái tạ vị thiếu hiệp năm nào.</p><p>Bạn được tôn làm Võ lâm minh chủ. Cảm ơn bạn đã chơi!</p>'
+          : h('p', { class: 'story done' }, TERRITORIES[ctx.tIndex].win),
+        buttons: [{ label: 'Tiếp tục', kind: 'primary', value: true }],
+      });
+      if (last) { session = null; hub(); floatUp(rewardLines(r, ctx, 'div')); return; }
+    }
+    back(r, battle);
+    floatUp(rewardLines(r, ctx, 'div'));
+    return;
+  }
+  const lines = rewardLines(r, ctx);
   const body = h('div', {},
     h('div', { class: `result-hero ${r.win ? 'win' : ''}` }, createActor(heroLook(), CLASSES[S.classId].element, { size: 156, state: r.win ? 'cheer' : 'down', enh: weaponPlus() }).el),
     h('p', {}, r.win ? `Bạn đã đánh bại ${enemy.name}.` : battle.surrendered ? 'Bạn đã rút lui khỏi trận.' : `${enemy.name} quá mạnh. Hãy luyện thêm, mua trang bị hoặc dùng hệ khắc chế.`),
-    h('ul', { class: 'rewards' }, lines),
-    r.conquered && ctx.kind === 'campaign' ? h('p', { class: 'story done' }, TERRITORIES[ctx.tIndex].win) : null);
+    h('ul', { class: 'rewards' }, lines));
   const buttons = r.win
     ? [{ label: 'Tiếp tục', kind: 'primary', value: 'back' }]
     : [{ label: 'Về', value: 'back' }, { label: 'Đánh lại', kind: 'primary', value: 'retry' }];
   if ((ctx.kind === 'arena' && !r.win) || battle.surrendered) buttons.splice(1, 1);
   const v = await modal({ title: r.win ? 'Chiến thắng!' : 'Thất bại', body, buttons });
-  if (r.conquered && ctx.kind === 'campaign' && ctx.tIndex === TERRITORIES.length - 1) {
-    await modal({
-      title: 'Non sông thu về một mối',
-      body: '<p class="story">Độc Cô Ma Quân gục ngã, Thiên Ma Điện sụp đổ giữa trời tuyết. Các môn phái kéo nhau về Thanh Khê Thôn bái tạ vị thiếu hiệp năm nào.</p><p>Bạn được tôn làm Võ lâm minh chủ. Cảm ơn bạn đã chơi!</p>',
-      buttons: [{ label: 'Tiếp tục', kind: 'primary', value: true }],
-    });
-    session = null;
-    return hub();
-  }
   if (v === 'retry') return fight(enemy, ctx, back);
   back(r, battle);
 }
@@ -1173,7 +1188,7 @@ function settings() {
     h('h3', {}, 'Khác'),
     h('button', { class: 'btn', onclick: () => home() }, 'Về màn hình chào'),
     h('button', { class: 'btn danger', onclick: startNew }, 'Xóa nhân vật, chơi lại'),
-    h('p', { class: 'muted small about' }, `${GAME_TITLE} v0.14.2. Game kiếm hiệp gốc, thế giới và nhân vật hư cấu. Nhân vật, đồ, ô cờ, bản đồ và cảnh vật vẽ bằng Google Flow (Gemini).`));
+    h('p', { class: 'muted small about' }, `${GAME_TITLE} v0.14.3. Game kiếm hiệp gốc, thế giới và nhân vật hư cấu. Nhân vật, đồ, ô cờ, bản đồ và cảnh vật vẽ bằng Google Flow (Gemini).`));
 }
 
 // ---------- Khởi động ----------

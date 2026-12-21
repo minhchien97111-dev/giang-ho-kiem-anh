@@ -47,7 +47,12 @@ export function haptic(kind = 'light') {
   if (!hapticsOn) return;
   try {
     const H = WA && WA.HapticFeedback;
-    if (H && WA.isVersionAtLeast('6.1')) {
+    const tgOk = H && WA.isVersionAtLeast('6.1');
+    if (kind === 'crit') { // chí mạng: rung hai nhịp mạnh (iPhone Safari không cho trang web rung)
+      if (tgOk) { H.impactOccurred('heavy'); setTimeout(() => H.impactOccurred('heavy'), 110); } else if (navigator.vibrate) navigator.vibrate([70, 40, 110]);
+      return;
+    }
+    if (tgOk) {
       if (kind === 'success' || kind === 'error' || kind === 'warning') H.notificationOccurred(kind);
       else if (kind === 'select') H.selectionChanged();
       else H.impactOccurred(kind); // light | medium | heavy | rigid | soft

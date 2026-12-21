@@ -239,10 +239,8 @@ export function applyBattleResult(s, battle, ctx, rng) {
     }
     const gd = ctx.kind === 'campaign' ? ctx.enemy.reward.gear : null;
     if (gd && rng() < gd.chance) r.gearDrop = { id: `${SLOTS[Math.floor(rng() * SLOTS.length)]}_${gd.tier}`, q: rollRarity(DROP_ODDS, rng) };
-  } else {
-    r.coins = Math.floor(battle.earned.coins / 2);
-    r.xp = Math.floor(battle.earned.xp / 2);
   }
+  // Thua hay rút lui đều không nhận gì: tiền và kinh nghiệm nhặt trong trận cũng mất
   if (ctx.kind === 'arena') {
     if (win) { r.coins += ctx.stake * 2; s.arena.wins++; }
     else s.arena.losses++;

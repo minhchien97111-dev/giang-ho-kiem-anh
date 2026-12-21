@@ -423,6 +423,22 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     const k = (a, b, s = z) => ({ transform: `translate(${a * power}px, ${b * power}px) scale(${s})` });
     wrap.animate([k(0, 0, 1), k(-1, 0.6, z * 1.012), k(0.95, -0.7), k(-0.8, -0.45), k(0.6, 0.55), k(-0.4, 0.25), k(0.22, -0.18), k(0, 0, 1)], { duration: ms, easing: 'ease-out' });
   }
+  // Chí mạng: cú hất thật mạnh theo hướng đòn đánh (kèm nghiêng và phóng to) rồi dư chấn tắt dần
+  function critQuake(dir, power = 24) {
+    const z = 1 + (power * 1.5 + 6) / Math.min(wrap.clientWidth, wrap.clientHeight); // phóng vừa đủ che mép, không thành cú zoom
+    const k = (x, y, r, offset, s = z) => ({ offset, transform: `translate(${x * dir * power}px, ${y * power}px) rotate(${r * dir}deg) scale(${s})` });
+    wrap.animate([
+      k(0, 0, 0, 0, 1),
+      k(1, 0.4, 1.6, 0.05, z * 1.02),
+      k(-0.85, -0.65, -1.2, 0.17),
+      k(0.7, 0.55, 0.9, 0.3),
+      k(-0.52, -0.42, -0.6, 0.44),
+      k(0.36, 0.32, 0.35, 0.58),
+      k(-0.22, -0.18, -0.15, 0.72),
+      k(0.1, 0.08, 0, 0.86),
+      k(0, 0, 0, 1, 1),
+    ], { duration: 680, easing: 'ease-out' });
+  }
   function screenFlash(cls, at) {
     const el = h('div', { class: `screen-flash ${cls}` });
     if (at) { el.style.setProperty('--x', `${at.x}px`); el.style.setProperty('--y', `${at.y}px`); }
@@ -433,13 +449,13 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   function critBurst(target, attacker) {
     const p = bodyAt(target, 0.5);
     const s = Math.max(60, foot[target].h);
-    quake(12);
+    critQuake(attacker === 'p' ? 1 : -1, attacker === 'p' ? 24 : 20);
     screenFlash('crit', p);
     fx.flash(p.x, p.y, s * 1.05, '#f4ffd8', { life: 0.3 });
     fx.ring(p.x, p.y, s * 0.95, '#9dff7a', { life: 0.5, width: 8 });
     fx.ring(p.x, p.y, s * 0.6, '#ffffff', { life: 0.36, width: 4, delay: 0.06 });
     fx.sparks(p.x, p.y, '#d8ff9a', 28, { speed: 400, size: 5, g: 120, life: 0.62 });
-    haptic(attacker === 'p' ? 'heavy' : 'medium');
+    haptic('crit');
   }
   // Lời thoại trong bong bóng
   let lastSay = -9999;
@@ -1040,7 +1056,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     paused = true;
     const ok = await modal({
       title: 'Rút lui?',
-      body: 'Rút lui sẽ tính là thua trận. Bạn giữ lại một nửa tiền và kinh nghiệm đã nhặt.',
+      body: 'Rút lui sẽ tính là thua trận, không nhận được tiền hay kinh nghiệm.',
       buttons: [{ label: 'Ở lại', value: false }, { label: 'Rút lui', value: true, kind: 'danger' }],
     });
     paused = false;

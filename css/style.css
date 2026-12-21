@@ -396,6 +396,26 @@ canvas { display: block; }
   border-radius: 999px; border: 1.5px solid #f0bc4e; box-shadow: 0 0 0 1.5px var(--edge), 0 8px 22px rgba(0, 0, 0, .45);
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+/* Phần thưởng sau trận: từng dòng bật ra, bay lên rồi tan */
+.float-up { position: fixed; left: 0; right: 0; top: 46%; display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; z-index: 55; }
+.float-up > div {
+  display: flex; align-items: center; gap: 7px; padding: 3px 16px; max-width: 94vw; white-space: nowrap; font-size: 18px; font-weight: 800; color: #fffaf0; opacity: 0;
+  text-shadow: 0 2px 0 #2a1650, 1.5px 0 0 #2a1650, -1.5px 0 0 #2a1650, 0 -1.5px 0 #2a1650, 0 4px 10px rgba(0, 0, 0, .55);
+  background: radial-gradient(closest-side, rgba(24, 14, 58, .62), rgba(24, 14, 58, 0)); animation: rewardRise 2.3s cubic-bezier(.2, .7, .3, 1) both;
+}
+.float-up > div .ico-img, .float-up > div img { filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .5)); }
+.float-up > .gold { color: #ffd65a; }
+.float-up > .loot { color: #d4ecff; }
+.float-up > .big { font-size: 22px; }
+.float-up > .qn { font-size: 18px; }
+@keyframes rewardRise { /* đừng đặt tên floatUp: battle.css đã có keyframes cùng tên */
+  0% { opacity: 0; transform: translateY(18px) scale(.7); }
+  9% { opacity: 1; transform: translateY(0) scale(1.12); }
+  16% { transform: translateY(0) scale(1); }
+  68% { opacity: 1; transform: translateY(-22px); }
+  100% { opacity: 0; transform: translateY(-58px); }
+}
+@media (prefers-reduced-motion: reduce) { .float-up > div { animation-name: rewardFade; } @keyframes rewardFade { 0%, 100% { opacity: 0; } 10%, 75% { opacity: 1; } } }
 .home { text-align: center; padding: 30px 10px; }
 
 /* ---------- Màn hình ngang (xoay máy) ---------- */
