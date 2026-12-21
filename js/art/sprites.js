@@ -1,0 +1,457 @@
+// Nhân vật ghép từ ảnh vẽ sẵn từng dáng: người (ba hệ, lính, cung thủ, phó tướng) và chủ tướng rời hai chân ở dáng đứng để thở, bước; thú gồm 4 dáng.
+// Toạ độ tính theo tờ vẽ gốc, gốc ở giữa chỗ hai chân chạm đất, mặt quay sang phải.
+// Ảnh chưa nạp xong hoặc nạp lỗi thì drawSprite trả về false, nơi gọi tự vẽ kiểu cũ.
+import { ATLAS, BODY } from './atlas.js';
+import { WEAPON_AXIS } from './weapons.js';
+import { drawWeaponGlow, drawDivine, warmGlow, weaponColor, rainbowColor } from './glow.js';
+import { glowTier } from '../data.js';
+
+const lerp = (a, b, t) => a + (b - a) * t;
+const c01 = (v) => Math.max(0, Math.min(1, v));
+const ease = (t) => { const k = c01(t); return k * k * (3 - 2 * k); };
+const easeIn = (t) => t * t;
+const easeOut = (t) => 1 - (1 - t) ** 3;
+
+// ---------- Nạp ảnh ----------
+const VARIANTS = ['hoa', 'thuy', 'loi'];
+const FILES = ['hoa', 'loi', 'thuy', ...['linh', 'cung', 'pho', 'tuong', 'heo', 'ho', 'ran'].flatMap((n) => VARIANTS.map((e) => `${n}_${e}`))];
+const sheets = new Map(); // tên tệp -> { lv: [gốc, 1/2, 1/4] }
+
+export function loadSprites({ timeout = 12000, onProgress = null } = {}) {
+  if (typeof Image === 'undefined') return Promise.resolve(false);
+  let done = 0;
+  const one = async (name) => {
+    const img = new Image();
+    img.src = new URL(`../../img/${name}.webp`, import.meta.url).href;
+    try { await img.decode(); sheets.set(name, { lv: [img] }); } catch { /* thiếu ảnh thì dùng kiểu vẽ cũ */ }
+    onProgress && onProgress(++done / FILES.length);
+  };
+  return Promise.race([Promise.all(FILES.map(one)).then(() => true), new Promise((r) => { setTimeout(() => r(false), timeout); })]);
+}
+// Bản thu nhỏ sẵn để hình không bị răng cưa khi vẽ nhỏ
+function level(sheet, n) {
+  if (!sheet.lv[n]) {
+    const src = level(sheet, n - 1);
+    const c = document.createElement('canvas');
+    c.width = Math.ceil((src.naturalWidth || src.width) / 2);
+    c.height = Math.ceil((src.naturalHeight || src.height) / 2);
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(src, 0, 0, c.width, c.height);
+    sheet.lv[n] = c;
+  }
+  return sheet.lv[n];
+}
+
+// Điểm thấp nhất (đơn vị tờ gốc) của nửa trên một hình (đầu, vai; bỏ vũ khí thõng phía dưới) khi xoay rot quanh gốc chân: để đặt dáng nằm có đầu sát đất. k: cỡ hình trong atlas so với tờ gốc
+function lowest(p, k, rot) {
+  if (p.low && p.low[0] === rot) return p.low[1];
+  let m = 0;
+  try {
+    const c = document.createElement('canvas');
+    c.width = p.w;
+    c.height = p.h;
+    const q = c.getContext('2d', { willReadFrequently: true });
+    q.drawImage(p.s.lv[0], p.ax, p.ay, p.w, p.h, 0, 0, p.w, p.h);
+    const d = q.getImageData(0, 0, p.w, p.h).data;
+    const sn = Math.sin(rot);
+    const cs = Math.cos(rot);
+    m = -1e9;
+    for (let y = 0; y < p.h * 0.45; y += 2) for (let x = 0; x < p.w; x += 2) if (d[(y * p.w + x) * 4 + 3] > 120) m = Math.max(m, ((p.x + x) * sn + (p.y + y) * cs) / k);
+  } catch { m = 0; }
+  p.low = [rot, m];
+  return m;
+}
+// Dáng nằm ngửa còn thở: xoay hình trúng đòn quanh gốc chân, nhấc lên cho chạm đất. dx: dịch ra sau lưng (đơn vị tờ gốc)
+function lie(g, p, k, b, dx, rot, draw) {
+  const r = rot + b * 0.006;
+  g.translate(dx, -lowest(p, k, rot) + 10);
+  g.rotate(r);
+  g.scale(1 + b * 0.008, 1);
+  draw();
+}
+
+// ---------- Vẽ một bộ phận ----------
+let Q = 1; // số điểm ảnh màn hình ứng với 1 đơn vị của bộ khung
+let GLOW = null; // { tier, t }: vũ khí đang sáng theo cấp cường hoá (chỉ nhân vật chính vẽ nguyên dáng)
+function pick(p, s) {
+  const e = Q * s;
+  const n = e > 0.5 ? 0 : e > 0.25 ? 1 : 2;
+  return [level(p.s, n), 1 << n];
+}
+// vẽ lát [y0, y1) (toạ độ tờ ảnh gốc) của bộ phận, gốc toạ độ hiện tại nằm ở (ox, oy)
+function cut(g, p, img, d, y0, y1, ox, oy) {
+  const a = Math.max(0, y0 - p.y);
+  const hh = Math.min(p.h, y1 - p.y) - a;
+  if (hh > 0) g.drawImage(img, p.ax / d, (p.ay + a) / d, p.w / d, hh / d, p.x - ox, p.y + a - oy, p.w, hh);
+}
+function rigid(g, p, px, py, X, Y, rot, sx, sy = sx) {
+  const [img, d] = pick(p, Math.abs(sx));
+  g.save();
+  g.translate(X, Y);
+  g.rotate(rot);
+  g.scale(sx, sy);
+  cut(g, p, img, d, -1e4, 1e4, px, py);
+  if (GLOW && p.vk) drawWeaponGlow(g, p, p.s.lv[0], p.x - px, p.y - py, GLOW);
+  g.restore();
+}
+
+// ---------- Số đo từng nhân vật ----------
+// Người vẽ nguyên dáng: n tên atlas, one: chỉ một màu; u: đơn vị game cho 1 đơn vị tờ 4 dáng (người cao ~820); act: kiểu ra đòn
+const WHOLE = {
+  hero_hoa: { n: 'hoa', one: true, u: 0.081, act: 'slash' },
+  hero_loi: { n: 'loi', one: true, u: 0.081, act: 'slash' },
+  hero_thuy: { n: 'thuy', one: true, u: 0.079, act: 'spell' },
+  soldier: { n: 'linh', u: 0.08, act: 'slash' },
+  archer: { n: 'cung', u: 0.08, act: 'bow' },
+  officer: { n: 'pho', u: 0.078, act: 'slash' },
+};
+const POSES = { slash: ['wind', 'cut1', 'cut2'], spell: ['wind', 'cut1'], bow: ['wind'] };
+const WK = (n) => (n === 'than' || n === 'chanN' || n === 'chanF' || n === 'mi' ? 0.57 : 0.5); // cỡ hình trong atlas so với tờ 4 dáng
+// Chủ tướng: mỗi dáng một hình vẽ liền, riêng dáng đứng rời chân và tua đao để thở, bước. Số là cỡ hình trong atlas so với tờ gốc (tướng cao ~850).
+const LORD = { than: 0.85, chanN: 0.85, chanF: 0.85, tua: 0.85, mi: 0.85, wind: 0.85, cut1: 0.66, cut2: 0.66, hurt: 0.66 };
+const LORD_U = 0.09; // 1 đơn vị tờ gốc = 0.09 đơn vị game
+const BEASTS = { // u: đơn vị game cho 1 điểm ảnh
+  boar: { name: 'heo', u: 0.122 }, tiger: { name: 'ho', u: 0.142 }, snake: { name: 'ran', u: 0.126 },
+};
+const cache = new Map();
+function partOf(file, name) {
+  const s = sheets.get(file);
+  if (!s) return null;
+  const b = ATLAS[file.split('_')[0]][name];
+  return b ? { s, ax: b[0], ay: b[1], w: b[2], h: b[3], x: b[4], y: b[5] } : null;
+}
+function figure(look, element) {
+  const beast = look && look.beast;
+  const kind = beast || (look && look.kind) || 'soldier';
+  const key = `${kind}|${element}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const el = VARIANTS.includes(element) ? element : 'hoa';
+  let F = null;
+  if (beast) {
+    const B = BEASTS[beast];
+    if (!B) return null;
+    F = { beast, u: B.u, P: {} };
+    for (const n of ['idle', 'attack', 'hurt', 'down']) F.P[n] = partOf(`${B.name}_${el}`, n);
+  } else if (kind === 'lord') {
+    F = { lord: true, u: LORD_U, P: {} };
+    for (const n in LORD) F.P[n] = partOf(`tuong_${el}`, n);
+  } else {
+    const W = WHOLE[kind];
+    if (!W) return null;
+    const file = W.one ? W.n : `${W.n}_${el}`;
+    F = { whole: true, u: W.u, act: W.act, B: BODY[W.n], P: {} };
+    for (const n of ['than', 'chanN', 'chanF', 'mi', 'hurt', 'cheer', ...POSES[W.act]]) F.P[n] = partOf(file, n);
+    const ax = W.one && WEAPON_AXIS[W.n];
+    if (ax) { F.glow = true; for (const n in F.P) if (ax[n] && F.P[n]) F.P[n].vk = { n: W.n, pc: n, axis: ax[n] }; }
+  }
+  if (Object.values(F.P).some((p) => !p)) return null;
+  F.seed = [...key].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 997, 7) / 997; // lệch nhịp chớp mắt giữa các nhân vật
+  cache.set(key, F);
+  return F;
+}
+export const hasSprite = (look, element) => !!figure(look, element);
+
+// ---------- Thú dữ: đổi dáng kèm co giãn ----------
+function drawBeast(g, F, state, t, p, phase) {
+  let n = 'idle';
+  let x = 0;
+  let y = 0;
+  let sx = 1;
+  let sy = 1;
+  let rot = 0;
+  let skew = 0;
+  const snake = F.beast === 'snake';
+  const b = Math.sin(t * (snake ? 2 : 2.6));
+  if (state === 'walk') {
+    const s = Math.sin(phase);
+    y = -Math.abs(s) * (snake ? 0.8 : 3.2);
+    rot = Math.cos(phase) * (snake ? 0.015 : 0.055);
+    sx = 1 + Math.cos(phase * 2) * (snake ? 0.05 : 0.025);
+    sy = 2 - sx;
+    skew = snake ? s * 0.07 : -0.03;
+  } else if (state === 'attack') {
+    if (p < 0.4) { const e = ease(p / 0.3); sy = 1 - 0.13 * e; sx = 1 + 0.08 * e; x = -6 * e; rot = -0.05 * e; } else if (p < 0.8) {
+      const e = easeOut(c01((p - 0.4) / 0.14));
+      const back = ease(c01((p - 0.66) / 0.14));
+      n = 'attack'; x = lerp(-6, 9, e) - back * 5; y = -5 * Math.sin(c01((p - 0.4) / 0.4) * Math.PI) * (snake ? 0.2 : 1); sx = lerp(0.9, 1.04, e); sy = lerp(1.06, 0.99, e); rot = lerp(-0.1, 0.03, e);
+    } else { const e = (p - 0.8) / 0.2; sy = 1 - 0.06 * Math.cos(e * Math.PI * 1.5) * (1 - e); sx = 2 - sy; x = 4 * (1 - e); }
+  } else if (state === 'cast') {
+    n = 'attack'; x = Math.sin(t * 46) * 0.7; sy = 1 + Math.sin(t * 9) * 0.02; sx = 1.02; rot = -0.06;
+  } else if (state === 'hit') {
+    if (p < 0.75) { const e = easeOut(c01(p / 0.16)) * (1 - ease(c01((p - 0.5) / 0.25))); n = 'hurt'; x = -8 * e + Math.sin(p * 60) * 1.2 * (1 - p); rot = -0.1 * e; sy = 1 + 0.04 * e; sx = 1 - 0.04 * e; } else { const e = (p - 0.75) / 0.25; sy = 1 - 0.06 * Math.cos(e * Math.PI * 1.5) * (1 - e); sx = 2 - sy; }
+  } else if (state === 'down') {
+    n = 'down'; sy = 1 + b * 0.015;
+  } else if (state === 'cheer') {
+    const j = Math.abs(Math.sin(t * 5.2)); y = -j * 5; sy = 0.95 + j * 0.08; sx = 2 - sy;
+  } else { sy = 1 + b * 0.018; sx = 1 - b * 0.01; skew = snake ? Math.sin(t * 1.5) * 0.055 : 0; }
+  const q = F.P[n];
+  g.save();
+  g.translate(x, y + 1);
+  g.rotate(rot);
+  g.transform(1, 0, skew, 1, 0, 0);
+  g.scale(F.u, F.u);
+  rigid(g, q, q.x + q.w / 2, q.y + q.h, 0, 0, 0, sx, sy);
+  g.restore();
+}
+
+// ---------- Chủ tướng: đổi dáng vẽ sẵn ----------
+// vẽ mảnh n, điểm (px, py) của hình đặt vào (X, Y); toạ độ theo tờ gốc, tính từ giữa hai bàn chân
+function piece(g, F, n, px = 0, py = 0, X = px, Y = py, rot = 0, sx = 1, sy = sx) {
+  const k = LORD[n];
+  rigid(g, F.P[n], px * k, py * k, X, Y, rot, sx / k, sy / k);
+}
+// o: breath, lean, y: thân; aN, aF, upN, upF: góc và độ nhấc từng chân; tail: góc tua đao; shut: nhắm mắt
+function stand(g, F, { breath = 0, lean = 0, y = 0, aN = 0, aF = 0, upN = 0, upF = 0, tail = 0, shut = false }) {
+  piece(g, F, 'chanF', 90, -165, 90, -165 + y * 0.5 - upF, aF);
+  piece(g, F, 'chanN', -100, -165, -100, -165 + y * 0.5 - upN, aN);
+  g.save();
+  g.translate(0, -150 + y);
+  g.rotate(lean);
+  g.scale(1 - breath * 0.5, 1 + breath);
+  g.translate(0, 150);
+  piece(g, F, 'tua', -273, -188, -273, -188, tail);
+  piece(g, F, 'than');
+  if (shut) piece(g, F, 'mi');
+  g.restore();
+}
+// Vệt đao: từ sau gáy, vòng qua đầu, bổ xuống trước mặt
+const ARC = { cx: 60, cy: -480, rl: 640, rr: 806, ry: 610, a0: Math.PI + 0.05, a1: Math.PI * 2 - 0.1, a2: Math.PI * 2 + 0.3 };
+const arcAt = (p) => (p < 0.45 ? lerp(ARC.a0, ARC.a1, easeIn(c01((p - 0.36) / 0.065))) : lerp(ARC.a1, ARC.a2, easeOut(c01((p - 0.45) / 0.07))));
+function sweep(g, p, trail) {
+  const f = p < 0.56 ? 1 : 1 - (p - 0.56) / 0.2;
+  if (p < 0.37 || f <= 0) return;
+  const head = arcAt(p);
+  const tail = Math.max(ARC.a0, lerp(ARC.a0, ARC.a2, ease(c01((p - 0.45) / 0.3))));
+  if (head - tail < 0.02) return;
+  const { tier = 0 } = typeof trail === 'string' ? {} : trail;
+  let color = typeof trail === 'string' ? trail : trail.color;
+  // ngũ sắc: dải cầu vồng chạy dọc vệt chém
+  if (tier === 7 && g.createConicGradient) {
+    const cg = g.createConicGradient(ARC.a0, ARC.cx, ARC.cy);
+    for (let i = 0; i <= 10; i++) cg.addColorStop(((ARC.a2 - ARC.a0) * i) / 10 / (Math.PI * 2), rainbowColor(i / 10));
+    cg.addColorStop(1, rainbowColor(1));
+    color = cg;
+  }
+  const at = (a, r) => { const c = Math.cos(a); return [ARC.cx + (c < 0 ? ARC.rl : ARC.rr) * c * r, ARC.cy + ARC.ry * Math.sin(a) * r]; };
+  const band = (wide, outer = 1) => {
+    g.beginPath();
+    for (let i = 0; i <= N; i++) g.lineTo(...at(lerp(tail, head, i / N), outer));
+    for (let i = N; i >= 0; i--) g.lineTo(...at(lerp(tail, head, i / N), outer - wide * easeOut(i / N)));
+    g.fill();
+  };
+  g.save();
+  g.globalCompositeOperation = 'lighter';
+  const N = 26;
+  // bậc cao: thêm một dải sáng mờ rộng bao ngoài
+  if (tier >= 5) { g.globalAlpha = (tier >= 8 ? 0.32 : 0.2) * f; g.fillStyle = color; band(tier >= 8 ? 0.46 : 0.38, 1.06); }
+  for (const [c, al, wide] of [[color, tier ? 0.62 : 0.5, 0.26], ['#ffffff', 0.7, 0.09]]) {
+    g.globalAlpha = al * f;
+    g.fillStyle = c;
+    band(wide);
+  }
+  // thần binh: sao vàng lấp lánh rắc theo vệt
+  if (tier >= 8) {
+    for (let i = 0; i < 16; i++) {
+      const u = ((i * 0.618) % 1);
+      const a = lerp(tail, head, u);
+      const [x, y] = at(a, 1 - 0.3 * (((i * 0.37) % 1)));
+      const tw = 0.5 + 0.5 * Math.sin(p * 90 + i * 2.3);
+      const r = 16 + 14 * tw;
+      g.globalAlpha = f * (0.5 + 0.5 * tw) * easeOut(u);
+      g.fillStyle = '#fff6d0';
+      g.beginPath(); g.moveTo(x - r, y); g.lineTo(x, y - r * 0.18); g.lineTo(x + r, y); g.lineTo(x, y + r * 0.18); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r * 0.18, y); g.lineTo(x, y + r); g.lineTo(x - r * 0.18, y); g.closePath(); g.fill();
+    }
+  }
+  g.restore();
+}
+function drawLord(g, F, state, t, p, phase, color) {
+  const b = Math.sin(t * 2.5);
+  // đặt một dáng: dịch, nghiêng và co giãn quanh bàn chân
+  const put = (n, { x = 0, y = 0, rot = 0, sx = 1, sy = 1 } = {}) => { g.save(); g.translate(x, y); g.rotate(rot); g.scale(sx, sy); piece(g, F, n); g.restore(); };
+  const squat = (e, more) => { g.save(); g.scale(1 + 0.05 * e, 1 - 0.07 * e); stand(g, F, { tail: 0.1 * e, ...more }); g.restore(); };
+  const settle = (k) => squat(Math.cos(k * Math.PI * 1.5) * (1 - k), { tail: -0.35 * Math.cos(k * 7) * (1 - k) });
+  g.save();
+  g.scale(F.u, F.u);
+  if (state === 'walk') {
+    const s = Math.sin(phase);
+    const c = Math.cos(phase);
+    stand(g, F, { aN: -s * 0.34, aF: s * 0.34, upN: Math.max(0, c) * 34, upF: Math.max(0, -c) * 34, y: -Math.abs(c) * 16, lean: 0.035 + s * 0.012, tail: 0.28 + Math.sin(phase * 2) * 0.12 });
+  } else if (state === 'jump') {
+    stand(g, F, { aN: 0.3, aF: -0.42, upN: 26, upF: 44, lean: 0.06, breath: 0.03, tail: 0.5 });
+  } else if (state === 'fall') {
+    put('wind', { sy: 1.02, sx: 0.99, rot: -0.03 });
+  } else if (state === 'attack') {
+    if (p < 0.08) squat(easeOut(p / 0.08));
+    else if (p < 0.4) {
+      const e = c01((p - 0.08) / 0.16);
+      const o = 1 + 2.2 * (e - 1) ** 3 + 1.2 * (e - 1) ** 2; // vọt quá rồi về
+      const hold = c01((p - 0.24) / 0.16);
+      put('wind', { x: -34 * o - 14 * hold, rot: 0.05 * (1 - o) - 0.035 * o - 0.03 * hold, sy: 0.93 + 0.07 * o, sx: 1.05 - 0.05 * o });
+    } else if (p < 0.8) {
+      sweep(g, p, color);
+      if (p < 0.465) { const e = (p - 0.4) / 0.065; put('cut1', { x: lerp(-20, 30, e), rot: lerp(-0.2, 0, e), sx: 1.03, sy: 0.99 }); } else {
+        const e = easeOut(c01((p - 0.465) / 0.08));
+        const k = ease(c01((p - 0.6) / 0.2));
+        put('cut2', { x: lerp(30, 74, e) - k * 26, rot: lerp(-0.07, 0.03, e) - k * 0.03, sx: lerp(1.06, 1, e), sy: lerp(0.95, 1, e) });
+      }
+    } else settle((p - 0.8) / 0.2);
+  } else if (state === 'cast') {
+    const e = ease(Math.min(1, p / 0.3 + (p ? 0 : 1)));
+    put('wind', { x: Math.sin(t * 46) * 4 * e, y: -10 * e + Math.sin(t * 9) * 5, sy: 1 + Math.sin(t * 9) * 0.012 });
+  } else if (state === 'hit') {
+    if (p < 0.72) {
+      const e = easeOut(c01(p / 0.14)) * (1 - ease(c01((p - 0.46) / 0.26)));
+      put('hurt', { x: -80 * e + Math.sin(p * 60) * 10 * (1 - p), y: -18 * e, rot: -0.09 * e, sx: 1 - 0.03 * e, sy: 1 + 0.03 * e });
+    } else settle((p - 0.72) / 0.28);
+  } else if (state === 'cheer') {
+    const j = Math.abs(Math.sin(t * 5.2));
+    put('wind', { y: -j * 70, sy: 0.96 + j * 0.06, sx: 1.03 - j * 0.04 });
+  } else if (state === 'down') lie(g, F.P.hurt, LORD.hurt, b, 330, -1.2, () => piece(g, F, 'hurt'));
+  else {
+    stand(g, F, { breath: b * 0.011, lean: Math.sin(t * 1.25) * 0.006, tail: Math.sin(t * 2.1) * 0.09 + Math.sin(t * 3.7) * 0.03, shut: (t * 0.37 + F.seed) % 1 > 0.955 });
+  }
+  g.restore();
+}
+
+
+// ---------- Người: đổi dáng vẽ sẵn, dáng đứng rời hai chân ----------
+function wpiece(g, F, n, px = 0, py = 0, X = px, Y = py, rot = 0, sx = 1, sy = sx) {
+  const k = WK(n);
+  rigid(g, F.P[n], px * k, py * k, X, Y, rot, sx / k, sy / k);
+}
+// o: breath, lean, y: thân; aN, aF, upN, upF: góc và độ nhấc từng chân; shut: nhắm mắt
+function wstand(g, F, { breath = 0, lean = 0, y = 0, aN = 0, aF = 0, upN = 0, upF = 0, shut = false }) {
+  const { hip, legN, legF } = F.B;
+  wpiece(g, F, 'chanF', legF[0], legF[1], legF[0], legF[1] + y * 0.5 - upF, aF);
+  wpiece(g, F, 'chanN', legN[0], legN[1], legN[0], legN[1] + y * 0.5 - upN, aN);
+  g.save();
+  g.translate(0, hip + y);
+  g.rotate(lean);
+  g.scale(1 - breath * 0.5, 1 + breath);
+  g.translate(0, -hip);
+  wpiece(g, F, 'than');
+  if (shut) wpiece(g, F, 'mi');
+  g.restore();
+}
+function drawWhole(g, F, state, t, p, phase, color) {
+  const b = Math.sin(t * 2.5);
+  const put = (n, { x = 0, y = 0, rot = 0, sx = 1, sy = 1 } = {}) => { g.save(); g.translate(x, y); g.rotate(rot); g.scale(sx, sy); wpiece(g, F, n); g.restore(); };
+  const squat = (e, more) => { g.save(); g.scale(1 + 0.05 * e, 1 - 0.07 * e); wstand(g, F, more || {}); g.restore(); };
+  const settle = (k) => squat(Math.cos(k * Math.PI * 1.5) * (1 - k));
+  const idle = () => wstand(g, F, { breath: b * 0.012, lean: Math.sin(t * 1.25) * 0.006, shut: (t * 0.37 + F.seed) % 1 > 0.955 });
+  g.save();
+  g.scale(F.u, F.u);
+  if (state === 'walk') {
+    const s = Math.sin(phase);
+    const c = Math.cos(phase);
+    wstand(g, F, { aN: -s * 0.32, aF: s * 0.32, upN: Math.max(0, c) * 30, upF: Math.max(0, -c) * 30, y: -Math.abs(c) * 16, lean: 0.035 + s * 0.012 });
+  } else if (state === 'jump') {
+    wstand(g, F, { aN: 0.3, aF: -0.42, upN: 24, upF: 40, lean: 0.06, breath: 0.03 });
+  } else if (state === 'fall') {
+    if (F.act === 'bow') wstand(g, F, { aN: -0.25, aF: 0.3, upN: 10, upF: 16, lean: -0.03 });
+    else put('wind', { sy: 1.02, sx: 0.99, rot: -0.03 });
+  } else if (state === 'attack' && F.act === 'slash') {
+    if (p < 0.08) squat(easeOut(p / 0.08));
+    else if (p < 0.4) {
+      const e = c01((p - 0.08) / 0.16);
+      const o = 1 + 2.2 * (e - 1) ** 3 + 1.2 * (e - 1) ** 2; // vọt quá rồi về
+      const hold = c01((p - 0.24) / 0.16);
+      put('wind', { x: -34 * o - 14 * hold, rot: 0.05 * (1 - o) - 0.035 * o - 0.03 * hold, sy: 0.93 + 0.07 * o, sx: 1.05 - 0.05 * o });
+    } else if (p < 0.8) {
+      sweep(g, p, color);
+      if (p < 0.465) { const e = (p - 0.4) / 0.065; put('cut1', { x: lerp(-20, 30, e), rot: lerp(-0.12, 0, e), sx: 1.03, sy: 0.99 }); } else {
+        const e = easeOut(c01((p - 0.465) / 0.08));
+        const k = ease(c01((p - 0.6) / 0.2));
+        put('cut2', { x: lerp(30, 74, e) - k * 26, rot: lerp(-0.05, 0.02, e) - k * 0.02, sx: lerp(1.06, 1, e), sy: lerp(0.95, 1, e) });
+      }
+    } else settle((p - 0.8) / 0.2);
+  } else if (state === 'attack' && F.act === 'spell') { // vung trượng ra sau rồi chỉ thẳng tới trước, phép rời trượng ở khoảng p = 0.21
+    if (p < 0.05) squat(easeOut(p / 0.05));
+    else if (p < 0.19) { const e = easeOut(c01((p - 0.05) / 0.09)); put('wind', { x: -22 * e, rot: -0.04 * e, sy: 0.95 + 0.05 * e, sx: 1.04 - 0.04 * e }); } else if (p < 0.62) {
+      const e = easeOut(c01((p - 0.19) / 0.06));
+      const k = ease(c01((p - 0.42) / 0.2));
+      put('cut1', { x: lerp(-24, 30, e) - 18 * k, rot: lerp(-0.06, 0, e), sx: lerp(1.06, 1, e), sy: lerp(0.95, 1, e) });
+    } else settle((p - 0.62) / 0.38);
+  } else if (state === 'attack') { // cung thủ: giương cung ngắm, buông tên ở khoảng p = 0.21 (lúc mũi tên bay ra) rồi giật lùi
+    if (p < 0.03) squat(easeOut(p / 0.03));
+    else if (p < 0.21) { const e = easeOut(c01((p - 0.03) / 0.07)); put('wind', { x: -10 * e + Math.sin(t * 60) * 1.2 * e, rot: -0.025 * e, sy: 0.97 + 0.03 * e }); } else if (p < 0.7) {
+      const e = easeOut(c01((p - 0.21) / 0.05));
+      const k = ease(c01((p - 0.26) / 0.44));
+      g.save(); g.translate(-10 - 22 * e * (1 - k), 0); wstand(g, F, { lean: -0.07 * e * (1 - k), aN: 0.06 * (1 - k), aF: -0.08 * (1 - k) }); g.restore();
+    } else settle((p - 0.7) / 0.3);
+  } else if (state === 'cast') {
+    const e = ease(Math.min(1, p / 0.3 + (p ? 0 : 1)));
+    put('wind', { x: Math.sin(t * 46) * 4 * e, y: -10 * e + Math.sin(t * 9) * 5, sy: 1 + Math.sin(t * 9) * 0.012 });
+  } else if (state === 'hit') {
+    if (p < 0.72) {
+      const e = easeOut(c01(p / 0.14)) * (1 - ease(c01((p - 0.46) / 0.26)));
+      put('hurt', { x: -70 * e + Math.sin(p * 60) * 9 * (1 - p), y: -16 * e, rot: -0.08 * e, sx: 1 - 0.03 * e, sy: 1 + 0.03 * e });
+    } else settle((p - 0.72) / 0.28);
+  } else if (state === 'cheer') {
+    const j = Math.abs(Math.sin(t * 5.2));
+    put('cheer', { y: -j * 66, sy: 0.96 + j * 0.06, sx: 1.03 - j * 0.04 });
+  } else if (state === 'down') lie(g, F.P.hurt, WK('hurt'), b, 300, -1.3, () => wpiece(g, F, 'hurt'));
+  else idle();
+  g.restore();
+}
+
+const TRAIL = { hoa: '#ff9a3c', thuy: '#5ab8ff', loi: '#b28cff' }; // màu vệt chém theo hệ (vũ khí chưa cường hoá)
+// Cỡ điểm ảnh thật của ngữ cảnh vẽ hiện tại
+function deviceScale(g) {
+  const m = g.getTransform();
+  return Math.hypot(m.a, m.b);
+}
+// o: { facing, t, state, p, phase } giống drawPerson / drawBeast
+export function drawSprite(g, look, element, o = {}) {
+  const F = figure(look, element);
+  if (!F) return false;
+  const { t = 0, state = 'idle', p = 0, phase = 0, facing = 1, enh = 0 } = o;
+  g.save();
+  if (facing < 0) g.scale(-1, 1);
+  Q = deviceScale(g) * F.u;
+  GLOW = enh > 0 && F.glow ? { tier: glowTier(enh), t } : null;
+  if (GLOW) {
+    if (!(F.warm ||= {})[GLOW.tier]) { F.warm[GLOW.tier] = true; warmGlow(Object.values(F.P), GLOW.tier); }
+    if (GLOW.tier >= 8) drawDivine(g, t, false);
+  }
+  if (F.beast) drawBeast(g, F, state, t, p, phase);
+  else if (F.lord) drawLord(g, F, state, t, p, phase, TRAIL[element] || '#ffffff');
+  else drawWhole(g, F, state, t, p, phase, GLOW ? { tier: GLOW.tier, color: weaponColor(GLOW.tier) } : { tier: 0, color: TRAIL[element] || '#ffffff' });
+  if (GLOW && GLOW.tier >= 8) drawDivine(g, t, true);
+  GLOW = null;
+  g.restore();
+  return true;
+}
+
+// Khung bao [trái, trên, phải, dưới] theo đơn vị nhân vật; null nếu nhân vật này chưa có ảnh
+const CROPS = { lord: [-12, -76, 26, -38], boar: [-9, -49, 27, -13], tiger: [0, -54, 37, -17], snake: [-14, -53, 18, -21] };
+// Ảnh đại diện trong khung tròn: mặt nằm giữa, chừa phần dưới cho nhãn cấp
+const FACES = { lord: [-20, -72, 20, -32], boar: [-9, -47, 29, -9], tiger: [-1, -53, 38, -14], snake: [-14, -51, 20, -17] };
+// người vẽ nguyên dáng: tính khung từ đỉnh đầu, cằm, giữa mặt trên dáng đứng
+function wholeBox(kind, crop) {
+  const W = WHOLE[kind];
+  const B = BODY[W.n];
+  const T = B.top * W.u;
+  const cx = B.cx * W.u;
+  const S = (B.chin - B.top) * W.u * 1.12;
+  const r = (v) => Math.round(v);
+  if (crop === 'head') return [r(cx - S / 2), r(T), r(cx + S / 2), r(T + S)];
+  if (crop === 'face') { const S2 = S * 1.05; const y = T + S * 0.13; return [r(cx - S2 / 2), r(y), r(cx + S2 / 2), r(y + S2)]; }
+  if (crop === 'bust') return [r(cx - 29), r(T - 5), r(cx + 29), r(T + 56)];
+  return [-60, -100, 82, 8];
+}
+// Khoảng cách đứng khi chém giáp lá cà, theo bề ngang người ra đòn: đao vẽ nguyên dáng vươn xa hơn nên đứng xa hơn
+export const strikeGap = (look, element) => { const F = look && figure(look, element); return F && F.lord ? 2.4 : F && F.whole ? 3.1 : 1.6; };
+export function spriteBox(look, element, crop) {
+  if (!figure(look, element)) return null;
+  const k = look.beast || look.kind;
+  if (WHOLE[k]) return wholeBox(k, crop);
+  if (crop === 'head') return CROPS[k];
+  if (crop === 'face') return FACES[k];
+  if (crop === 'bust') return look.beast ? [-34, -58, 38, 4] : [-27, -81, 29, -25];
+  if (look.beast) return [-50, -66, 54, 6];
+  return [-63, -99, 89, 15];
+}

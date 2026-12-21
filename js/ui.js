@@ -1,0 +1,53 @@
+// Tiện ích DOM nhỏ gọn
+export function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'html') el.innerHTML = v;
+    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (v === true) el.setAttribute(k, '');
+    else el.setAttribute(k, v);
+  }
+  for (const c of children.flat()) {
+    if (c == null || c === false) continue;
+    el.append(c.nodeType ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export function fmt(n) {
+  return Math.round(n).toLocaleString('vi-VN');
+}
+
+export function icon(svgString, cls = 'ico') {
+  return h('span', { class: cls, html: svgString });
+}
+
+let toastTimer = null;
+export function toast(msg, kind = '') {
+  let t = document.getElementById('toast');
+  if (!t) { t = h('div', { id: 'toast' }); document.body.append(t); }
+  t.textContent = msg;
+  t.className = `show ${kind}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.className = ''; }, 1800);
+}
+
+// Hộp thoại. buttons: [{label, kind, value}] → Promise trả về value
+export function modal({ title, body, buttons = [{ label: 'OK', value: true, kind: 'primary' }], dismissable = false }) {
+  return new Promise((resolve) => {
+    const close = (v) => { wrap.classList.add('closing'); setTimeout(() => wrap.remove(), 180); resolve(v); };
+    const content = typeof body === 'string' ? h('div', { class: 'modal-body', html: body }) : h('div', { class: 'modal-body' }, body);
+    const wrap = h('div', { class: 'modal-wrap', onclick: (e) => { if (dismissable && e.target === wrap) close(null); } },
+      h('div', { class: 'modal' },
+        title ? h('h2', {}, title) : null,
+        content,
+        h('div', { class: 'modal-actions' }, buttons.map((b) => h('button', { class: `btn ${b.kind || ''}`, onclick: () => close(b.value) }, b.label))),
+      ));
+    document.body.append(wrap);
+  });
+}

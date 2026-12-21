@@ -1,0 +1,568 @@
+// Dữ liệu game "Giang Hồ Kiếm Ảnh" — game kiếm hiệp gốc, thế giới và nhân vật hư cấu.
+// Mọi tên gọi, chỉ số, cốt truyện trong file này là thiết kế riêng của dự án.
+
+export const GAME_TITLE = 'Giang Hồ Kiếm Ảnh';
+export const HOME_NAME = 'Vọng Hải Trấn';
+export const SAVE_VERSION = 4;
+
+export const ROWS = 8;
+export const COLS = 8;
+export const MAX_ENERGY = 20;
+export const MAX_MORALE = 12; // hào khí, tích bằng ô hồ lô rượu
+
+// ---- Ô xếp trên bàn cờ ----
+export const TILES = {
+  dao:   { name: 'Kiếm',      desc: 'Chém đối phương' },
+  khien: { name: 'Kim chung', desc: 'Tăng giáp chắn sát thương' },
+  sam:   { name: 'Nhân sâm',  desc: 'Hồi sinh lực' },
+  tien:  { name: 'Cổ tiền',   desc: 'Nhặt tiền đồng' },
+  ngoc:  { name: 'Linh ngọc', desc: 'Tăng kinh nghiệm' },
+  phu:   { name: 'Linh phù',  desc: 'Tích linh khí để dùng chiêu' },
+  trong: { name: 'Hồ lô rượu', desc: 'Tích hào khí, đầy thì đòn kế tiếp (bộ kiếm hoặc tuyệt chiêu) mạnh gấp đôi' },
+};
+export const TILE_TYPES = Object.keys(TILES);
+
+// ---- Ba hệ khắc chế vòng tròn: Thủy khắc Hỏa, Hỏa khắc Lôi, Lôi khắc Thủy ----
+export const ELEMENTS = {
+  hoa:  { name: 'Hỏa', color: '#e2552d', beats: 'loi' },
+  thuy: { name: 'Thủy', color: '#2f8fd8', beats: 'hoa' },
+  loi:  { name: 'Lôi', color: '#8a5cf0', beats: 'thuy' },
+};
+export const ELEMENT_RULE = 'Thủy khắc Hỏa, Hỏa khắc Lôi, Lôi khắc Thủy. Đánh hệ bị khắc được thêm 25% sát thương.';
+export const ELEMENT_ADV = 1.25;
+export const ELEMENT_DIS = 0.8;
+
+export function elementMult(att, def) {
+  if (!att || !def) return 1;
+  if (ELEMENTS[att].beats === def) return ELEMENT_ADV;
+  if (ELEMENTS[def].beats === att) return ELEMENT_DIS;
+  return 1;
+}
+
+// ---- Lớp nhân vật theo hệ ----
+// main: thuộc tính chính của hệ. attr0: thuộc tính lúc mới tạo. base/grow: chỉ số theo cấp (chưa tính thuộc tính).
+// per: mỗi điểm thuộc tính cộng gì. Thuộc tính không có trong per thì không cộng gì cho hệ đó
+// (Cường Lực chỉ có tác dụng với Hỏa, Nội Lực chỉ với Thủy; Thân Pháp với Lôi tăng cả công thủ, hai hệ kia chỉ tăng chút ít chính xác, né, chí mạng).
+export const CLASSES = {
+  hoa: {
+    name: 'Hỏa Đao Khách', element: 'hoa', main: 'cl',
+    desc: 'Chơi Cường Lực. Công mạnh, máu khá. Ô kiếm chém thêm 10%.',
+    attr0: { cl: 10, nl: 5, tp: 5, tl: 10 },
+    base: { hp: 70, atk: 9.5, def: 2.5 }, grow: { hp: 6, atk: 1, def: 0.4 },
+    per: { cl: { atk: 0.45, def: 0.15 }, tp: { acc: 0.3, eva: 0.3, crit: 0.0002 }, tl: { hp: 3 } },
+    passive: { daoBonus: 0.10 },
+    skills: ['liet_hoa', 'thieu_thanh', 'hoa_long'],
+  },
+  thuy: {
+    name: 'Thủy Y Sư', element: 'thuy', main: 'nl',
+    desc: 'Chơi Nội Lực. Máu trâu, giỏi hồi phục. Nhân sâm hồi thêm 30%.',
+    attr0: { cl: 5, nl: 10, tp: 5, tl: 12 },
+    base: { hp: 77, atk: 7.4, def: 3.8 }, grow: { hp: 7, atk: 0.8, def: 0.55 },
+    per: { nl: { atk: 0.36, def: 0.22 }, tp: { acc: 0.3, eva: 0.3, crit: 0.0002 }, tl: { hp: 4 } },
+    passive: { healBonus: 0.30 },
+    skills: ['hoi_xuan', 'thuy_thuan', 'bang_phong'],
+  },
+  loi: {
+    name: 'Lôi Kiếm Khách', element: 'loi', main: 'tp',
+    desc: 'Chơi Thân Pháp. Né giỏi, chí mạng gấp đôi người thường.',
+    attr0: { cl: 5, nl: 5, tp: 12, tl: 10 },
+    base: { hp: 80, atk: 9.4, def: 3.56 }, grow: { hp: 6.5, atk: 1, def: 0.42 },
+    per: { tp: { atk: 0.3, def: 0.12, acc: 1.2, eva: 1.2, crit: 0.001 }, tl: { hp: 2.8 } },
+    passive: { crit: 0.10 },
+    skills: ['loi_kich', 'loi_an', 'van_loi'],
+  },
+};
+export const BASE_CRIT = 0.1; // tỷ lệ chí mạng của người chơi
+export const CRIT_CAP = 0.6;  // chí mạng tối đa
+// Thuộc tính và điểm tiềm năng
+export const ATTRS = { cl: 'Cường Lực', nl: 'Nội Lực', tp: 'Thân Pháp', tl: 'Thể Lực' };
+export const POINTS_PER_LEVEL = 5;
+// Né tránh: chỉ đòn kiếm (ô kiếm) bị né được, tuyệt chiêu luôn trúng. Ngang nhau thì né 6%, tối đa 30%.
+export const DODGE_CAP = 0.3;
+export function dodgeChance(acc, eva) {
+  if (!(eva > 0)) return 0;
+  const a = Math.max(1, acc || 0);
+  return (DODGE_CAP * eva * eva) / (eva * eva + 4 * a * a);
+}
+export const SKILL_UNLOCK_LEVELS = [1, 4, 8];
+
+// ---- Tuyệt chiêu ----
+// dmg: hệ số theo công; pierce: xuyên giáp & phòng thủ; dot: sát thương mỗi lượt
+export const SKILLS = {
+  liet_hoa:    { name: 'Liệt Hỏa Trảm', cost: 6,  desc: 'Chém 220% công.', dmg: 2.2 },
+  thieu_thanh: { name: 'Thiêu Thành',   cost: 8,  desc: 'Chém 80% công, thiêu đốt 60% công/lượt trong 3 lượt.', dmg: 0.8, dot: { kind: 'burn', mult: 0.6, turns: 3 } },
+  hoa_long:    { name: 'Hỏa Long Phá',  cost: 12, desc: 'Đòn 350% công, xuyên giáp.', dmg: 3.5, pierce: true },
+  hoi_xuan:    { name: 'Hồi Xuân',      cost: 6,  desc: 'Hồi 25% sinh lực.', heal: 0.25 },
+  thuy_thuan:  { name: 'Thủy Thuẫn',    cost: 7,  desc: 'Nhận giáp 30% sinh lực, giải mọi hiệu ứng xấu.', armor: 0.30, cleanse: true },
+  bang_phong:  { name: 'Băng Phong',    cost: 9,  desc: 'Chém 120% công, đóng băng địch 1 lượt.', dmg: 1.2, freeze: true },
+  // stun: cùng luật với đóng băng (mất lượt), chỉ khác hình và chữ
+  loi_kich:    { name: 'Lôi Kích',      cost: 6,  desc: 'Lao chém 210% công, sét nổ theo nhát kiếm.', dmg: 2.1 },
+  loi_an:      { name: 'Thiên Lôi Ấn',  cost: 9,  desc: 'Sét giáng 130% công, địch tê liệt 1 lượt.', dmg: 1.3, freeze: true, stun: true },
+  van_loi:     { name: 'Vạn Lôi Phá',   cost: 12, desc: 'Mưa sét 340% công, xuyên giáp.', dmg: 3.4, pierce: true },
+};
+
+// ---- Cấp độ ----
+export const MAX_LEVEL = 100;
+// Kinh nghiệm lên cấp ≈ (3 + 0,06·cấp) trận quân thường cùng cấp (một trận được khoảng 30 + 4,8·cấp kể cả ô kinh nghiệm):
+// cấp 10 khoảng 4 trận, cấp 50 khoảng 6 trận, cấp 99 khoảng 9 trận.
+export function xpToNext(level) { return Math.round((3 + 0.06 * level) * (30 + 4.8 * level)); }
+
+export function statsForLevel(classId, level) {
+  const c = CLASSES[classId];
+  const l = level - 1;
+  return {
+    hp: c.base.hp + c.grow.hp * l,
+    atk: c.base.atk + c.grow.atk * l,
+    def: c.base.def + c.grow.def * l,
+    acc: 8 + 2 * level, // chính xác & né tránh gốc, ngang với quái cùng cấp
+    eva: 8 + 2 * level,
+  };
+}
+
+// ---- Danh hiệu giang hồ (theo số vùng đã dẹp yên) ----
+export const TITLES = [
+  { need: 0,  name: 'Vô danh tiểu tốt', bonus: {} },
+  { need: 1,  name: 'Giang hồ tân thủ', bonus: { hp: 5 } },
+  { need: 3,  name: 'Thiếu hiệp',       bonus: { hp: 15 } },
+  { need: 5,  name: 'Hiệp khách',       bonus: { hp: 25, atk: 1 } },
+  { need: 7,  name: 'Đại hiệp',         bonus: { hp: 40, atk: 2, def: 1 } },
+  { need: 9,  name: 'Võ lâm cao thủ',   bonus: { hp: 55, atk: 3, def: 2 } },
+  { need: 12, name: 'Võ lâm minh chủ',  bonus: { hp: 80, atk: 5, def: 3 } },
+];
+
+export function titleFor(conquered) {
+  let t = TITLES[0];
+  for (const x of TITLES) if (conquered >= x.need) t = x;
+  return t;
+}
+
+// ---- Vật phẩm ----
+// Trang bị: 6 món, 11 bậc theo cấp map (1, 10, 20 ... 100). Mặc được khi nhân vật đủ cấp.
+// Chỉ số: atk tấn công, def phòng thủ, hp sinh lực, crit chí mạng, cl/nl/tp/tl thuộc tính;
+// main = thuộc tính chính của hệ người mặc (Hỏa Cường Lực, Thủy Nội Lực, Lôi Thân Pháp).
+export const SLOTS = ['weapon', 'ring', 'necklace', 'hat', 'armor', 'shoes'];
+export const SLOT_NAMES = { weapon: 'Vũ khí', ring: 'Nhẫn', necklace: 'Dây chuyền', hat: 'Nón', armor: 'Áo', shoes: 'Giày' };
+export const GEAR_LEVELS = [1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+export const GEAR_SERIES = ['Sơ Nhập', 'Thanh Đồng', 'Bạch Ngân', 'Hắc Thiết', 'Tử Kim', 'Lưu Ly', 'Xích Viêm', 'Bích Hải', 'Thiên Tinh', 'Long Lân', 'Càn Khôn'];
+const WEAPON_NOUN = { hoa: 'Đao', loi: 'Kiếm', thuy: 'Trượng' };
+const r0 = Math.round;
+// Chỉ số trang bị ngẫu nhiên: mỗi món có 1 dòng chính cố định theo ô, giá trị ngẫu nhiên trong khoảng của phẩm.
+// Khoảng các phẩm nối tiếp nhau, không chồng: vũ khí cấp 10 Thường 7–12, Hiếm 13–18, Sử thi 19–24, Thần 25–30.
+// Số dòng theo cấp đồ: cấp 1–20 một dòng (chỉ dòng chính), 30–50 hai, 60–80 ba, 90–100 bốn.
+// Dòng phụ là chỉ số ngẫu nhiên, được trùng nhau và trùng dòng chính (vũ khí có thể ra 4 dòng tấn công), nhưng dùng khoảng của dòng phụ.
+// Chỉ số một món lưu dạng danh sách dòng [[khoá, giá trị], ...], dòng đầu là dòng chính.
+// main = thuộc tính chính của hệ người mặc. Chí mạng tính theo phần nghìn rồi đổi ra tỉ lệ.
+export const GEAR_MAIN = { weapon: 'atk', ring: 'crit', necklace: 'main', hat: 'hp', armor: 'def', shoes: 'tl' };
+const MAIN_BASE = {
+  weapon:   (L) => 3 + 0.75 * L,  // tấn công
+  ring:     (L) => 12 + 0.5 * L,  // chí mạng (phần nghìn)
+  necklace: (L) => 3 + 0.6 * L,   // thuộc tính chính
+  hat:      (L) => 12 + 5 * L,    // sinh lực
+  armor:    (L) => 2 + 0.5 * L,   // phòng thủ
+  shoes:    (L) => 4 + 1.2 * L,   // thể lực
+};
+// dòng phụ (yếu hơn dòng chính)
+const LINE_BASE = {
+  atk: (L) => 1 + 0.3 * L, def: (L) => 1 + 0.25 * L, hp: (L) => 10 + 3 * L, crit: (L) => 5 + 0.3 * L,
+  cl: (L) => 1 + 0.2 * L, nl: (L) => 1 + 0.2 * L, tp: (L) => 1 + 0.2 * L, tl: (L) => 1 + 0.2 * L,
+};
+export const SUB_KEYS = Object.keys(LINE_BASE);
+export const lineCount = (t) => (t <= 2 ? 1 : t <= 5 ? 2 : t <= 8 ? 3 : 4);
+// khoảng [thấp, cao] của phẩm q: bề rộng W = 60% giá trị chuẩn; Thường W+1..2W, Hiếm 2W+1..3W, Sử thi 3W+1..4W, Thần 4W+1..5W
+function band(base, q) {
+  const W = Math.max(1, Math.round(base * 0.6));
+  return [(q + 1) * W + 1, (q + 2) * W];
+}
+const toVal = (k, n) => (k === 'crit' ? n / 1000 : n);
+const baseOf = (it, key, sub) => (sub ? LINE_BASE[key] : MAIN_BASE[it.slot])(it.level);
+// khoảng của một dòng trên món id phẩm q; sub: dòng phụ (mặc định dòng chính khi key là khoá dòng chính)
+export function lineRange(id, key, q = 0, sub = key !== GEAR_MAIN[ITEMS[id].slot]) {
+  return band(baseOf(ITEMS[id], key, sub), q).map((n) => toVal(key, n));
+}
+// Quay chỉ số một món: dòng chính + (số dòng - 1) dòng phụ, mỗi dòng phụ chọn ngẫu nhiên trong 8 loại (được trùng)
+export function rollGear(id, q = 0, rng = Math.random) {
+  const it = ITEMS[id];
+  const roll = (key, sub) => { const [lo, hi] = band(baseOf(it, key, sub), q); return toVal(key, lo + Math.floor(rng() * (hi - lo + 1))); };
+  const lines = [[GEAR_MAIN[it.slot], roll(GEAR_MAIN[it.slot], false)]];
+  for (let i = 1; i < lineCount(it.t); i++) { const k = SUB_KEYS[Math.floor(rng() * SUB_KEYS.length)]; lines.push([k, roll(k, true)]); }
+  return lines;
+}
+// Dòng chính lấy giữa khoảng (dùng cho đồ cũ khi chuyển save)
+export function midGear(id, q = 0) {
+  const it = ITEMS[id];
+  const [lo, hi] = band(MAIN_BASE[it.slot](it.level), q);
+  return [[GEAR_MAIN[it.slot], toVal(GEAR_MAIN[it.slot], Math.round((lo + hi) / 2))]];
+}
+const GEAR_PRICE = [50, 300, 700, 1200, 1800, 2500, 3300, 4200, 5200, 6300, 7500];
+const SLOT_PRICE = { weapon: 1.2, armor: 1, ring: 0.8, necklace: 0.8, hat: 0.7, shoes: 0.7 };
+
+export const ITEMS = {
+  thuoc:   { name: 'Kim sang dược', slot: 'use', price: 30, use: { heal: 0.35 }, desc: 'Hồi 35% sinh lực trong trận' },
+  ruou:    { name: 'Rượu Túy Tiên', slot: 'use', price: 40, use: { energy: 6 },  desc: '+6 linh khí trong trận' },
+  tay_tuy: { name: 'Tẩy Tủy Đan',   slot: 'misc', price: 2000, desc: 'Trả lại toàn bộ điểm tiềm năng đã cộng để cộng lại từ đầu' },
+};
+for (const slot of SLOTS) {
+  GEAR_LEVELS.forEach((L, t) => {
+    ITEMS[`${slot}_${t}`] = { slot, t, level: L, price: r0((GEAR_PRICE[t] * SLOT_PRICE[slot]) / 10) * 10, main: GEAR_MAIN[slot], lines: lineCount(t) };
+  });
+}
+export const isGear = (id) => !!ITEMS[id] && SLOTS.includes(ITEMS[id].slot);
+export function itemName(id, classId) {
+  const it = ITEMS[id];
+  if (!it) return '';
+  if (isGear(id)) return `${it.slot === 'weapon' ? WEAPON_NOUN[classId] || 'Đao' : SLOT_NAMES[it.slot]} ${GEAR_SERIES[it.t]}`;
+  return it.name;
+}
+// Màu khung vật phẩm không phải trang bị (thuốc, Tẩy Tủy Đan)
+export function qualityOf(id) {
+  const t = ITEMS[id]?.t;
+  if (t == null) return 1;
+  return t < 1 ? 1 : t < 3 ? 2 : t < 5 ? 3 : t < 8 ? 4 : 5;
+}
+
+// ---- Phẩm trang bị: Thường (trắng), Hiếm (xanh), Sử thi (tím), Thần (đỏ). Phẩm quyết định khoảng chỉ số (xem band). ----
+export const RARITY = [
+  { name: 'Thường', sell: 1 },
+  { name: 'Hiếm', sell: 1.6 },
+  { name: 'Sử thi', sell: 2.6 },
+  { name: 'Thần', sell: 4 },
+];
+export const CRAFT_ODDS = [45, 33, 17, 5];   // % ra từng phẩm khi chế tạo
+export const DROP_ODDS = [62, 30, 7, 1];     // % phẩm của đồ quái rơi (đồ rơi không bao giờ thuộc bộ)
+export const SET_ODDS = [0, 0, 0.45, 0.65];  // đồ chế tạo phẩm Sử thi, Thần có tỉ lệ thuộc một bộ
+export function rollRarity(odds, rng) {
+  let x = rng() * 100;
+  for (let q = 0; q < odds.length; q++) if ((x -= odds[q]) < 0) return q;
+  return 0;
+}
+
+// ---- Bộ trang bị: chỉ ra khi chế tạo, chỉ ở phẩm Sử thi và Thần. Mặc đủ 4 món cùng bộ mở dòng ẩn thứ nhất,
+// đủ 6 món mở thêm dòng thứ hai mạnh hơn. Món khác cấp vẫn tính chung bộ.
+// atkP, defP, hpP: % tấn công, phòng thủ, sinh lực; mainP: % thuộc tính chính của hệ; crit: chí mạng cộng thẳng.
+export const SETS = {
+  ac_ma:     { name: 'Ác Ma',     four: { atkP: 0.08 },  six: { atkP: 0.15 } },
+  huyen_vu:  { name: 'Huyền Vũ',  four: { defP: 0.12 },  six: { hpP: 0.18 } },
+  phong_anh: { name: 'Phong Ảnh', four: { crit: 0.04 },  six: { crit: 0.07 } },
+  thai_cuc:  { name: 'Thái Cực',  four: { mainP: 0.08 }, six: { mainP: 0.15 } },
+};
+export const SET_KEYS = Object.keys(SETS);
+export const SET_STAT_NAMES = { atkP: 'tấn công', defP: 'phòng thủ', hpP: 'sinh lực', mainP: 'thuộc tính chính', crit: 'chí mạng' };
+export function setLineText(line) {
+  return Object.entries(line).map(([k, v]) => `+${+(v * 100).toFixed(1)}% ${SET_STAT_NAMES[k]}`).join(', ');
+}
+// Tên một món trang bị cụ thể: món thuộc bộ mang tên bộ (Đao Ác Ma), món thường mang tên bậc (Đao Thanh Đồng)
+export function gearName(g, classId) {
+  const it = ITEMS[g.id];
+  if (!it) return '';
+  const noun = it.slot === 'weapon' ? WEAPON_NOUN[classId] || 'Đao' : SLOT_NAMES[it.slot];
+  return `${noun} ${g.set && SETS[g.set] ? SETS[g.set].name : GEAR_SERIES[it.t]}`;
+}
+
+// ---- Nguyên liệu chế tạo: 4 loại, mỗi loại cấp 1..10. Đồ cấp 10·g chế bằng nguyên liệu cấp g. Đồ cấp 1 chỉ bán ở chợ. ----
+export const MATS = { ht: 'Huyền Thiết', tb: 'Thú Bì', tt: 'Thiên Tằm Ti', hn: 'Hàn Ngọc' };
+export const MAT_KEYS = Object.keys(MATS);
+export const MAT_GRADES = 10;
+// mỗi ô đồ một công thức riêng từ hai loại nguyên liệu
+export const RECIPES = { weapon: ['ht', 'tb'], ring: ['ht', 'hn'], hat: ['ht', 'tt'], armor: ['tb', 'tt'], shoes: ['tb', 'hn'], necklace: ['tt', 'hn'] };
+// chế đồ bậc t (1..10): n viên mỗi loại nguyên liệu cấp t, cộng bạc công thợ
+export function craftCost(slot, t) {
+  return { mats: RECIPES[slot], grade: t, n: t <= 4 ? 3 : t <= 7 ? 4 : 5, coins: r0((ITEMS[`${slot}_${t}`].price * 0.35) / 10) * 10 };
+}
+// phân rã đồ chế tạo: trả lại khoảng nửa nguyên liệu, phẩm Sử thi trở lên trả thêm
+export function dismantleGain(g) {
+  const it = ITEMS[g.id];
+  if (!it || it.t < 1) return null;
+  const c = craftCost(it.slot, it.t);
+  const n = Math.max(1, Math.floor(c.n / 2)) + ((g.q || 0) >= 2 ? 1 : 0);
+  return { mats: c.mats, grade: it.t, n };
+}
+// Nguyên liệu cấp g rơi từ quân cấp 10g-9 đến 10g (cấp 1: quân cấp 1–10 … cấp 10: quân cấp 91–100), luyện ở vùng trước để chuẩn bị đồ cho vùng sau
+export const matGrade = (level) => Math.max(1, Math.min(MAT_GRADES, Math.ceil(level / 10)));
+// Đồ rơi: bậc theo cấp địch (cấp 1–9 đồ cấp 1, 10–19 đồ cấp 10 …)
+export const dropTier = (level) => Math.max(0, Math.min(GEAR_LEVELS.length - 1, Math.floor(level / 10)));
+export const MAX_CONSUMABLE = 5;
+// ---- Cường hoá ----
+// Lên +n dùng đá cấp n (từ +10 trở lên dùng đá 10). Đặt đủ số đá thì đạt tỉ lệ tối đa, đặt thêm không tăng nữa.
+// Mỗi lần quay độc lập. Xịt: +1..+3 giữ cấp; từ +4 lùi về mốc gần nhất (4, 8, 12, 14, 16, 18), trừ khi có bùa bảo hộ.
+export const MAX_ENH = 20;
+export const MAX_STONE = 10;
+export const ENH_SLOTS = 10;                       // ô đá trong bảng cường hoá (thêm 1 ô bùa)
+export const ENH_SAFE = [4, 8, 12, 14, 16, 18, 20];
+export const ENH_RATE = [0, 95, 90, 85, 75, 65, 60, 55, 50, 45, 40, 35, 30, 20, 17, 14, 12, 10, 9, 7, 6];   // % tối đa khi lên +n
+export const ENH_STONES = [0, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 10, 10, 10, 10];        // số đá để đạt mức tối đa
+export const stoneFor = (n) => Math.min(n, MAX_STONE);
+// Bạc mỗi lần cường hoá lên +n: tăng 1,38 lần mỗi cấp
+export const enhCoins = (n) => Math.round((100 * 1.38 ** (n - 1)) / 10) * 10;
+// Tỉ lệ thành công (%) khi lên +n với k viên đá
+export const enhChance = (n, k) => (ENH_RATE[n] * Math.min(k, ENH_STONES[n])) / ENH_STONES[n];
+// Cấp còn lại khi xịt mà không có bùa
+export function enhFloor(plus) {
+  if (plus < 4) return plus;
+  let f = 4;
+  for (const m of ENH_SAFE) if (m <= plus) f = m;
+  return f;
+}
+// Bậc bùa bảo hộ cần khi đồ đang +plus (0: đang ở mốc hoặc dưới +4, xịt không tụt nên không cần bùa)
+export function protectTier(plus) {
+  if (plus < 4 || ENH_SAFE.includes(plus)) return 0;
+  return plus < 8 ? 1 : plus < 12 ? 2 : plus < 14 ? 3 : plus < 16 ? 4 : plus < 18 ? 5 : 6;
+}
+// Bậc bùa chuyển cấp cần để chuyển một món đang +plus
+export const transferTier = (plus) => (plus <= 8 ? 1 : plus <= 14 ? 2 : 3);
+// Bùa chỉ bán ở chợ. Bùa bậc cao dùng thay được bùa bậc thấp. Dùng xong là mất.
+export const CHARMS = {
+  bh_lam:    { name: 'Bùa bảo hộ Lam',      kind: 'protect', tier: 1, price: 5000,    color: '#4a9cff', desc: 'Xịt không tụt cấp. Dùng cho đồ đang +5 đến +7' },
+  bh_tim:    { name: 'Bùa bảo hộ Tím',      kind: 'protect', tier: 2, price: 20000,   color: '#b06aff', desc: 'Xịt không tụt cấp. Dùng cho đồ đang +9 đến +11' },
+  bh_vang:   { name: 'Bùa bảo hộ Vàng',     kind: 'protect', tier: 3, price: 40000,   color: '#ffcc3a', desc: 'Xịt không tụt cấp. Dùng cho đồ đang +13' },
+  bh_do:     { name: 'Bùa bảo hộ Đỏ',       kind: 'protect', tier: 4, price: 70000,   color: '#ff4a3a', desc: 'Xịt không tụt cấp. Dùng cho đồ đang +15' },
+  bh_bach:   { name: 'Bùa bảo hộ Bạch kim', kind: 'protect', tier: 5, price: 110000,  color: '#c8f0ff', desc: 'Xịt không tụt cấp. Dùng cho đồ đang +17' },
+  bh_ngu:    { name: 'Bùa bảo hộ Ngũ sắc',  kind: 'protect', tier: 6, price: 150000,  color: '#ff8af0', desc: 'Xịt không tụt cấp. Dùng cho đồ đang +19' },
+  cc_so:     { name: 'Bùa chuyển cấp Sơ',   kind: 'transfer', tier: 1, price: 20000,   color: '#9be0a0', desc: 'Chuyển cấp cường hoá (tới +8) sang món cùng loại' },
+  cc_trung:  { name: 'Bùa chuyển cấp Trung', kind: 'transfer', tier: 2, price: 300000, color: '#7ab8ff', desc: 'Chuyển cấp cường hoá (tới +14) sang món cùng loại' },
+  cc_thuong: { name: 'Bùa chuyển cấp Thượng', kind: 'transfer', tier: 3, price: 2000000, color: '#ffd36a', desc: 'Chuyển cấp cường hoá (tới +20) sang món cùng loại' },
+};
+// Hợp đá: 2 viên cùng cấp + bạc = 1 viên cấp trên, có tỉ lệ xịt (xịt thì mất cả 2 viên và bạc).
+// MERGE_RATE[g]: % thành công khi hợp đá g lên g+1, giảm 4% mỗi cấp (người chơi muốn tỉ lệ thấp, hợp đá phải là canh bạc).
+// Trung bình một viên đá 10 tốn khoảng 600 viên đá 5, hay 16 viên đá 8.
+export const MERGE_N = 2;
+export const MERGE_RATE = [0, 80, 76, 72, 68, 64, 60, 56, 52, 48];
+export const mergeCoins = (g) => 100 * g;
+// Đá rơi theo vùng (tạm thời cho 12 vùng rơi đá 1 đến 10; sau này theo cấp map)
+export const stoneGrade = (tIndex) => Math.min(MAX_STONE, 1 + Math.floor((Math.max(0, tIndex) * 9) / 11));
+// Màu sáng theo cấp: 0 không sáng, 1 lục (+1..+3), 2 lam (+4..+7), 3 tím (+8..+11), 4 vàng (+12, 13), 5 đỏ (+14, 15), 6 bạch kim (+16, 17), 7 ngũ sắc (+18, 19), 8 thần binh (+20)
+export function glowTier(plus) {
+  if (plus <= 0) return 0;
+  return plus < 4 ? 1 : plus < 8 ? 2 : plus < 12 ? 3 : plus < 14 ? 4 : plus < 16 ? 5 : plus < 18 ? 6 : plus < 20 ? 7 : 8;
+}
+export const GLOW_NAMES = ['', 'Lục', 'Lam', 'Tím', 'Vàng', 'Đỏ', 'Bạch kim', 'Ngũ sắc', 'Thần binh'];
+
+// Mỗi cấp cộng 15% chỉ số gốc (tối thiểu +1); đạt mốc +8, +12, +14, +16, +18, +20 thưởng thêm 10% (tối thiểu +1).
+// Chí mạng: mỗi cấp +0,2%, mỗi mốc thêm 0,3%.
+// Một dòng sau cường hoá: mỗi cấp +15% (ít nhất +1), thêm thưởng ở các mốc; chí mạng +0,2% mỗi cấp
+export function enhLine(k, v, plus) {
+  const marks = ENH_SAFE.filter((m) => m >= 8 && m <= plus).length;
+  if (k === 'crit') return Math.round((v + plus * 0.002 + marks * 0.003) * 1000) / 1000;
+  return v + plus * Math.max(1, Math.round(v * 0.15)) + marks * Math.max(1, Math.round(v * 0.1));
+}
+// Tổng chỉ số các dòng sau cường hoá; st: danh sách dòng [[k, v], ...] (hoặc đối tượng {k: v})
+export function enhStats(st, plus) {
+  const out = {};
+  for (const [k, v] of Array.isArray(st) ? st : Object.entries(st || {})) {
+    out[k] = (out[k] || 0) + enhLine(k, v, plus);
+    if (k === 'crit') out[k] = Math.round(out[k] * 1000) / 1000;
+  }
+  return out;
+}
+
+// ---- 12 vùng giang hồ, xếp theo đường đi trên bản đồ (từ Thanh Khê Thôn lên đỉnh Tuyết Sơn) ----
+// id giữ như bản cũ để save cũ vẫn chạy. minion/archer/elite: tên quân thường, cung thủ, đầu lĩnh giữ cổng.
+export const TERRITORIES = [
+  {
+    id: 'bo_hai', place: 'Thanh Khê Thôn', lord: 'Bạch Mi Lão Nhân', title: 'Ẩn sĩ Thanh Khê', element: 'thuy', ally: true,
+    minion: 'Đệ tử luyện võ', archer: 'Cung thủ tập', elite: 'Đại sư huynh',
+    intro: 'Bạch Mi Lão Nhân ẩn cư ở Thanh Khê Thôn, từng là cao thủ một thời. Muốn ông chỉ điểm võ công thì phải thắng được các đệ tử của ông trước.',
+    win: 'Bạch Mi Lão Nhân vuốt râu cười: "Hậu sinh khả úy! Thiên Ma giáo đã trở lại, ngươi hãy thay ta hành hiệp giang hồ."',
+  },
+  {
+    id: 'te_giang', place: 'U Minh Lâm', lord: 'Quỷ Ảnh Lão Tổ', title: 'Lâm chủ U Minh', element: 'loi',
+    minion: 'Tà đồ U Minh', archer: 'Cung thủ U Minh', elite: 'Hộ pháp U Minh',
+    intro: 'Rừng U Minh quanh năm sương tím. Đám tà đồ của Quỷ Ảnh Lão Tổ dùng sấm sét dọa dân, bắt người qua đường.',
+    win: 'Quỷ Ảnh Lão Tổ tan vào sương mù, không dám quay lại. Lối mòn qua rừng U Minh lại có người qua.',
+  },
+  {
+    id: 'tay_phu_liet', place: 'Hồng Thạch Hạp', lord: 'Xích Diện Hổ', title: 'Trại chủ Hồng Thạch', element: 'hoa',
+    minion: 'Sơn tặc Hồng Thạch', archer: 'Cung thủ sơn trại', elite: 'Đầu lĩnh Hồng Thạch',
+    intro: 'Hẻm núi đá đỏ chỉ có hai cây cầu treo. Bọn sơn tặc của Xích Diện Hổ chặn cầu thu tiền mãi lộ.',
+    win: 'Xích Diện Hổ quỳ xin tha mạng. Cầu treo Hồng Thạch từ nay không còn ai chặn đường.',
+  },
+  {
+    id: 'sieu_loai', place: 'Lạc Thủy Thành', lord: 'Tào Thiên Bá', title: 'Thành chủ Lạc Thủy', element: 'thuy',
+    minion: 'Gia đinh Tào phủ', archer: 'Cung thủ Tào phủ', elite: 'Tổng quản Tào phủ',
+    intro: 'Thành chủ Tào Thiên Bá đã ngầm theo Thiên Ma giáo. Gia đinh của hắn canh kín mọi ngả đường vào thành.',
+    win: 'Tào Thiên Bá bị trói giải đi. Dân Lạc Thủy mở tiệc khao đãi vị thiếu hiệp.',
+  },
+  {
+    id: 'tien_du', place: 'Kinh Lôi Hồ', lord: 'Thiết Ngư Vương', title: 'Trại chủ thủy trại', element: 'loi',
+    minion: 'Thủy khấu Kinh Lôi', archer: 'Cung thủ thủy trại', elite: 'Phó trại chủ',
+    intro: 'Mặt hồ Kinh Lôi đêm nào cũng có sét đánh. Thủy trại của Thiết Ngư Vương cướp thuyền buôn qua lại.',
+    win: 'Thủy trại tan rã. Thuyền buôn lại xuôi ngược trên hồ Kinh Lôi.',
+  },
+  {
+    id: 'tam_dai', place: 'Đào Hoa Cốc', lord: 'Hoa Diện Công Tử', title: 'Cốc chủ Đào Hoa', element: 'hoa',
+    minion: 'Đệ tử Đào Hoa', archer: 'Cung thủ Đào Hoa', elite: 'Đại đệ tử Đào Hoa',
+    intro: 'Đào Hoa Cốc đẹp như tranh, nhưng cốc chủ mới dùng hỏa độc luyện công. Hoa rụng đầy lối mà không ai dám vào.',
+    win: 'Hoa Diện Công Tử bỏ chạy. Đào Hoa Cốc lại yên bình, hoa nở khắp lối.',
+  },
+  {
+    id: 'hoi_ho', place: 'Phi Tuyền Cốc', lord: 'Hàn Thủy Tiên Cô', title: 'Chưởng môn Phi Tuyền', element: 'thuy',
+    minion: 'Đệ tử Phi Tuyền', archer: 'Cung thủ Phi Tuyền', elite: 'Trưởng lão Phi Tuyền',
+    intro: 'Phái Phi Tuyền luyện võ dưới thác nước. Chưởng môn bị tà thuật mê hoặc, đệ tử chặn mọi lối lên núi.',
+    win: 'Hàn Thủy Tiên Cô tỉnh lại, cảm tạ ân cứu giúp và mở đường lên núi.',
+  },
+  {
+    id: 'phong_chau', place: 'Tử Trúc Lâm', lord: 'Thanh Y Kiếm Ma', title: 'Kiếm ma Tử Trúc', element: 'loi',
+    minion: 'Kiếm đồng Tử Trúc', archer: 'Cung thủ Tử Trúc', elite: 'Kiếm thị Tử Trúc',
+    intro: 'Trong rừng trúc tím có một kiếm khách áo xanh, ai đi qua cũng phải tỉ kiếm. Kẻ thua không bao giờ trở ra.',
+    win: 'Thanh Y Kiếm Ma gãy kiếm, thở dài: "Giang hồ quả có người tài."',
+  },
+  {
+    id: 'duong_lam', place: 'Thiên Thê', lord: 'Hỏa Phán Quan', title: 'Hữu hộ pháp Thiên Ma giáo', element: 'hoa',
+    minion: 'Giáo đồ Thiên Ma', archer: 'Cung thủ Thiên Ma', elite: 'Kỳ chủ Hỏa Kỳ',
+    intro: 'Ngàn bậc đá Thiên Thê dẫn lên Tuyết Sơn. Hỏa Phán Quan dẫn giáo đồ trấn giữ cổng núi.',
+    win: 'Cổng núi Thiên Thê đã mở. Phía trên là băng tuyết ngập trời.',
+  },
+  {
+    id: 'dang_chau', place: 'Hàn Băng Kiều', lord: 'Băng Phách Tiên Tử', title: 'Tả hộ pháp Thiên Ma giáo', element: 'thuy',
+    minion: 'Giáo đồ Thiên Ma', archer: 'Cung thủ Thiên Ma', elite: 'Kỳ chủ Băng Kỳ',
+    intro: 'Cây cầu đá phủ băng là đường duy nhất qua vực. Gió tuyết cắt da, giáo đồ canh giữ ngày đêm.',
+    win: 'Băng Phách Tiên Tử ngã xuống, băng trên cầu tan dần.',
+  },
+  {
+    id: 'binh_kieu', place: 'Lôi Âm Tháp', lord: 'Lôi Đình Tôn Giả', title: 'Phó giáo chủ Thiên Ma giáo', element: 'loi',
+    minion: 'Giáo đồ Thiên Ma', archer: 'Cung thủ Thiên Ma', elite: 'Kỳ chủ Lôi Kỳ',
+    intro: 'Tháp Lôi Âm chín tầng, sấm rền không dứt. Phó giáo chủ luyện lôi công trên đỉnh tháp.',
+    win: 'Tháp Lôi Âm im tiếng sấm. Chỉ còn Thiên Ma Điện phía trước.',
+  },
+  {
+    id: 'do_dong', place: 'Thiên Ma Điện', lord: 'Độc Cô Ma Quân', title: 'Giáo chủ Thiên Ma giáo', element: 'hoa',
+    minion: 'Giáo đồ Thiên Ma', archer: 'Cung thủ Thiên Ma', elite: 'Thị vệ Thiên Ma Điện',
+    intro: 'Thiên Ma Điện nằm trên đỉnh Tuyết Sơn. Giáo chủ đã luyện thành ma công. Trận quyết chiến đã đến!',
+    win: 'Độc Cô Ma Quân gục ngã, Thiên Ma Điện sụp đổ. Giang hồ từ đây thái bình!',
+  },
+];
+
+const ELEM_ROTATION = ['hoa', 'thuy', 'loi'];
+// Thú dữ xuất hiện theo cảnh từng vùng
+const TERRITORY_BEASTS = [['boar', 'snake'], ['snake', 'tiger'], [], [], ['snake'], ['boar'], ['tiger'], ['tiger', 'snake'], [], [], [], []];
+const BEAST_NAMES = { boar: 'Heo rừng', tiger: 'Hổ dữ', snake: 'Rắn độc' };
+
+// Dải cấp quân thường của từng vùng [thấp, cao]; phó tướng giữ cổng ở cấp cao nhất, chủ tướng cao hơn 1 cấp.
+// Chủ tướng các vùng: 3, 10, 18, 26, 34, 42, 50, 59, 68, 78, 89, 100 (theo các bậc đồ 10, 20 … 100).
+export const TERRITORY_BANDS = [[1, 2], [3, 9], [10, 17], [18, 25], [26, 33], [34, 41], [42, 49], [50, 58], [59, 67], [68, 77], [78, 88], [89, 99]];
+export const territoryBand = (tIndex) => TERRITORY_BANDS[Math.max(0, Math.min(TERRITORY_BANDS.length - 1, tIndex))];
+// Cấp nền của một vùng (cấp quân yếu nhất)
+export function territoryLevel(tIndex) { return territoryBand(tIndex)[0]; }
+// Ba vùng đầu được làm dễ hơn để người mới làm quen
+function easeFor(tIndex) { return [0.45, 0.65, 0.85][tIndex] || 1; }
+
+// Đội hình một vùng: 6 quân thường (3 lính gác + 3 quân tuần/thú dữ), 1 phó tướng giữ cổng, 1 chủ tướng
+export function territoryRoster(tIndex) {
+  const t = TERRITORIES[tIndex];
+  const [lo, hi] = territoryBand(tIndex);
+  const ease = easeFor(tIndex);
+  const beasts = TERRITORY_BEASTS[tIndex] || [];
+  // 6 quân thường rải đều trong dải cấp, càng vào sâu càng mạnh
+  const normals = [0, 1, 2, 3, 4, 5].map((k) => {
+    const level = Math.round(lo + ((hi - lo) * k * 0.9) / 5);
+    const element = ELEM_ROTATION[(tIndex + k) % 3];
+    if (k >= 3 && beasts.length) {
+      const b = beasts[k % beasts.length];
+      return makeEnemy({ name: BEAST_NAMES[b], level, element, tier: tIndex, ease, rank: 'normal', look: { beast: b } });
+    }
+    const archer = k % 2 === 1;
+    const name = archer ? t.archer : t.minion;
+    return makeEnemy({ name, level, element, tier: tIndex, ease, rank: 'normal', look: { kind: archer ? 'archer' : 'soldier', look: (k * 3 + tIndex) % 8 } });
+  });
+  const elite = makeEnemy({
+    name: t.elite,
+    level: hi, element: ELEM_ROTATION[(tIndex + 1) % 3], tier: tIndex, ease, rank: 'elite',
+    look: { kind: 'officer', look: (tIndex * 5 + 2) % 8 },
+  });
+  const boss = makeEnemy({
+    name: t.lord, level: hi + 1, element: t.element, tier: tIndex, ease, rank: 'boss',
+    look: { kind: 'lord', look: (tIndex * 3 + 1) % 8 },
+  });
+  return { normals, elite, boss };
+}
+
+// Giữ lại cho công cụ cũ: 3 trận đại diện của một vùng
+export function stagesFor(tIndex) {
+  const r = territoryRoster(tIndex);
+  return [r.normals[2], r.elite, r.boss];
+}
+
+const RANK = {
+  // gauge: số giây để thanh hành động của địch đầy khi ta đứng yên
+  // stone, mat: [tỉ lệ rơi, ít nhất, nhiều nhất] viên đá / nguyên liệu; gear: tỉ lệ rơi trang bị (cực thấp)
+  normal: { hp: 0.9, atk: 1, reward: 0.45, stone: [0.35, 1, 2], mat: [0.8, 1, 3], gear: 0.003, gauge: 40 },
+  elite: { hp: 0.95, atk: 1, reward: 1, stone: [0.7, 1, 3], mat: [1, 3, 5], gear: 0.01, gauge: 37 },
+  boss: { hp: 0.95, atk: 0.95, reward: 1.5, stone: [1, 3, 5], mat: [1, 5, 8], gear: 0.03, gauge: 34 },
+  arena: { hp: 1, atk: 1, reward: 1, stone: null, mat: null, gear: 0, gauge: 40 },
+};
+
+// Luật trận: theo lượt là chính. Chỉ chủ tướng các vùng mới đánh liên tục theo thanh hành động.
+export function battleMode(enemy, ctx = {}) {
+  return ctx.kind !== 'arena' && enemy.rank === 'boss' ? 'gauge' : 'turn';
+}
+
+// Sức quái theo cấp: phần bậc hai bám theo người chơi chuẩn cùng cấp, nên quái hơn mình vài cấp là rất khó.
+// Độ khó (người chơi muốn quái khó, "có ván thắng ván thua"): trận ngắn mà quyết liệt, khoảng 12–20 lượt, để bàn cờ
+// (combo, chí mạng, ô rơi) quyết định nhiều hơn. Trận dài 35–60 lượt thì may rủi bị san bằng, mạnh hơn chút là thắng chắc.
+// Nên quái ít máu (HP_K) mà đánh rất đau (ATK_K). Về cuối game nhẹ dần một chút vì cấp 100 là trần, không cày vượt cấp được.
+// Mô phỏng (tools/autoplay.mjs, 3 hệ × 3 lượt): đi hết 12 vùng trong 1400–2500 trận, thua 39–44% số trận;
+// người chơi chuẩn đúng cấp chủ tướng (đồ Hiếm, cường hoá vừa) thắng trung bình khoảng 50%, khắc hệ thì chênh nhiều.
+const HP_K = (L) => 1.1 * (1 - 0.0022 * L);
+const ATK_K = (L) => 5.5 * (1 - 0.0022 * L);
+export function enemyBase(level) {
+  const L = level;
+  return { hp: (80 + 14 * L + 0.2 * L * L) * HP_K(L), atk: (9 + 1.9 * L + 0.037 * L * L) * ATK_K(L), def: 3 + 0.85 * L + 0.01 * L * L };
+}
+// Hằng số giảm sát thương theo cấp người ra đòn: sát thương × K / (K + phòng thủ).
+// Cấp 1–10 là 50 như cũ; cao hơn thì lớn dần theo phòng thủ chuẩn của cấp đó để trận không dài ra ở cấp cao.
+export const defK = (level) => 50 * Math.max(1, (15 + 0.02 * level * level) / 22);
+
+export function makeEnemy({ name, level, element, boss = false, tier = 0, ease = 1, rank = null, look = null }) {
+  const rk = RANK[rank || (boss ? 'boss' : 'arena')];
+  const b = enemyBase(level);
+  const hp = Math.round(b.hp * rk.hp * ease);
+  const atk = Math.round(b.atk * rk.atk * ease);
+  const def = Math.round(b.def * ease);
+  const pool = CLASSES[element].skills;
+  const isBoss = rank === 'boss' || boss;
+  const skills = isBoss ? pool.slice(0, level >= 8 ? 3 : 2) : pool.slice(0, level >= 5 ? 2 : 1);
+  return {
+    name, level, element, boss: isBoss, rank: rank || (boss ? 'boss' : 'arena'), hp, atk, def, skills,
+    crit: 0.05, gaugeTime: rk.gauge, acc: 10 + 2 * level, eva: 8 + 2 * level,
+    look: look || { kind: isBoss ? 'lord' : 'soldier', look: level % 8 },
+    reward: {
+      xp: Math.round((15 + 8 * level) * rk.reward),
+      coins: Math.round((15 + 6 * level) * rk.reward),
+      stone: rk.stone ? { grade: stoneGrade(tier), chance: rk.stone[0], min: rk.stone[1], max: rk.stone[2] } : null,
+      mat: rk.mat ? { grade: matGrade(level), chance: rk.mat[0], min: rk.mat[1], max: rk.mat[2] } : null,
+      gear: rk.gear ? { tier: dropTier(level), chance: rk.gear } : null,
+    },
+    coinTile: 2 + tier,
+    xpTile: 1 + Math.floor(tier / 2),
+  };
+}
+
+// Rương báu trên bản đồ: id 0..2
+export function chestReward(tIndex, id) {
+  if (id === 0) return { coins: 40 + 25 * tIndex };
+  if (id === 1) return { stones: { grade: stoneGrade(tIndex), n: 1 + Math.floor(tIndex / 4) } };
+  return { item: tIndex % 2 ? 'ruou' : 'thuoc', coins: 20 + 10 * tIndex };
+}
+
+// Lời trên bảng gỗ ở lối vào từng vùng
+export const LORE = [
+  'Thanh Khê Thôn yên bình lắm, chỉ có tiếng gà gáy và tiếng đệ tử của lão nhân luyện quyền mỗi sáng.',
+  'Rừng U Minh sương tím quanh năm. Ai đi lạc sẽ nghe tiếng cười rợn người trong sương.',
+  'Hẻm Hồng Thạch có hai cây cầu treo. Ai không nộp tiền mãi lộ thì bị ném xuống vực.',
+  'Thành Lạc Thủy giàu nhất vùng. Từ ngày thành chủ theo tà giáo, chợ búa vắng tanh.',
+  'Hồ Kinh Lôi rộng mênh mông. Đêm mưa giông, sét đánh xuống mặt hồ sáng như ban ngày.',
+  'Đào Hoa Cốc nở hoa bốn mùa. Đừng hít hương hoa quá lâu, nghe nói có độc.',
+  'Phái Phi Tuyền luyện kiếm dưới thác. Tiếng thác lớn đến mức không nghe tiếng binh khí.',
+  'Rừng trúc này đầy kiếm khí. Lá trúc rơi xuống đều bị chém làm đôi.',
+  'Ngàn bậc Thiên Thê, bậc nào cũng có trạm gác. Đi chậm thôi kẻo hụt hơi.',
+  'Gió trên cầu băng lạnh thấu xương. Uống ngụm rượu cho ấm người rồi hãy qua.',
+  'Tháp Lôi Âm chín tầng, mỗi lần sấm nổ là cả tháp rung lên.',
+  'Thiên Ma Điện xây bằng đá đen trên đỉnh tuyết. Người vào đó chưa ai trở ra.',
+];
+
+// Biệt hiệu hiệp khách cho Lôi đài
+export const ARENA_NAMES = [
+  'Hắc Hổ', 'Bạch Hạc', 'Thiết Quyền', 'Độc Nhãn', 'Kim Kê', 'Lão Ngư', 'Thanh Xà',
+  'Hồng Liên', 'Phi Ưng', 'Mãng Xà', 'Song Đao', 'Trúc Lâm', 'Cuồng Phong', 'Tiểu Long',
+];
+export const ARENA_STAKES = [20, 60, 150];
+export const ARENA_KINDS = ['soldier', 'archer', 'officer'];
