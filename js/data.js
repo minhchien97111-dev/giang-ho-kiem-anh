@@ -7,7 +7,22 @@ export const SAVE_VERSION = 4;
 
 export const ROWS = 8;
 export const COLS = 8;
-export const MAX_ENERGY = 20;
+// Linh khí: thanh 3 vạch, mỗi vạch ENERGY_SEG điểm. Tuyệt chiêu tốn 1, 2 hoặc 3 vạch.
+export const ENERGY_SEG = 12;
+export const ENERGY_BARS = 3;
+export const MAX_ENERGY = ENERGY_SEG * ENERGY_BARS;
+// Ăn ô linh phù (liên hoàn không cộng thêm): 3 ô = 1/4 vạch (4 lần mới đủ 1 vạch), 4 ô = 1/3, 5 ô = 1/2, 6 ô = 3/4,
+// 7 ô = 1 vạch, mỗi ô thêm từ ô thứ 8 được 1/4 vạch.
+const ENERGY_BY_SIZE = [0, 0, 0, 3, 4, 6, 9, 12];
+export function energyGain(n) { return n <= 7 ? ENERGY_BY_SIZE[n] : 12 + 3 * (n - 7); }
+// Số vạch linh khí viết gọn: 3 -> "¼", 18 -> "1½"
+export function energyText(points) {
+  const whole = Math.floor(points / ENERGY_SEG);
+  const frac = { 0: '', 3: '¼', 4: '⅓', 6: '½', 8: '⅔', 9: '¾' }[points % ENERGY_SEG];
+  if (frac === undefined) return String(Math.round((points / ENERGY_SEG) * 10) / 10).replace('.', ',');
+  return `${whole || !frac ? whole : ''}${frac}`;
+}
+export const skillBars = (sk) => Math.round(sk.cost / ENERGY_SEG);
 export const MAX_MORALE = 12; // hào khí, tích bằng ô hồ lô rượu
 
 // ---- Ô xếp trên bàn cờ ----
@@ -89,16 +104,17 @@ export const SKILL_UNLOCK_LEVELS = [1, 4, 8];
 // ---- Tuyệt chiêu ----
 // dmg: hệ số theo công; pierce: xuyên giáp & phòng thủ; dot: sát thương mỗi lượt
 export const SKILLS = {
-  liet_hoa:    { name: 'Liệt Hỏa Trảm', cost: 6,  desc: 'Chém 220% công.', dmg: 2.2 },
-  thieu_thanh: { name: 'Thiêu Thành',   cost: 8,  desc: 'Chém 80% công, thiêu đốt 60% công/lượt trong 3 lượt.', dmg: 0.8, dot: { kind: 'burn', mult: 0.6, turns: 3 } },
-  hoa_long:    { name: 'Hỏa Long Phá',  cost: 12, desc: 'Đòn 350% công, xuyên giáp.', dmg: 3.5, pierce: true },
-  hoi_xuan:    { name: 'Hồi Xuân',      cost: 6,  desc: 'Hồi 25% sinh lực.', heal: 0.25 },
-  thuy_thuan:  { name: 'Thủy Thuẫn',    cost: 7,  desc: 'Nhận giáp 30% sinh lực, giải mọi hiệu ứng xấu.', armor: 0.30, cleanse: true },
-  bang_phong:  { name: 'Băng Phong',    cost: 9,  desc: 'Chém 120% công, đóng băng địch 1 lượt.', dmg: 1.2, freeze: true },
+  // cost: điểm linh khí, 12 = 1 vạch
+  liet_hoa:    { name: 'Liệt Hỏa Trảm', cost: 12,  desc: 'Chém 260% công.', dmg: 2.6 },
+  thieu_thanh: { name: 'Thiêu Thành',   cost: 24,  desc: 'Chém 110% công, thiêu đốt 75% công/lượt trong 3 lượt.', dmg: 1.1, dot: { kind: 'burn', mult: 0.75, turns: 3 } },
+  hoa_long:    { name: 'Hỏa Long Phá',  cost: 36, desc: 'Đòn 460% công, xuyên giáp.', dmg: 4.6, pierce: true },
+  hoi_xuan:    { name: 'Hồi Xuân',      cost: 12,  desc: 'Hồi 40% sinh lực.', heal: 0.4 },
+  thuy_thuan:  { name: 'Thủy Thuẫn',    cost: 12,  desc: 'Nhận giáp 35% sinh lực, giải mọi hiệu ứng xấu.', armor: 0.35, cleanse: true },
+  bang_phong:  { name: 'Băng Phong',    cost: 24,  desc: 'Chém 180% công, đóng băng địch 1 lượt.', dmg: 1.8, freeze: true },
   // stun: cùng luật với đóng băng (mất lượt), chỉ khác hình và chữ
-  loi_kich:    { name: 'Lôi Kích',      cost: 6,  desc: 'Lao chém 210% công, sét nổ theo nhát kiếm.', dmg: 2.1 },
-  loi_an:      { name: 'Thiên Lôi Ấn',  cost: 9,  desc: 'Sét giáng 130% công, địch tê liệt 1 lượt.', dmg: 1.3, freeze: true, stun: true },
-  van_loi:     { name: 'Vạn Lôi Phá',   cost: 12, desc: 'Mưa sét 340% công, xuyên giáp.', dmg: 3.4, pierce: true },
+  loi_kich:    { name: 'Lôi Kích',      cost: 12,  desc: 'Lao chém 250% công, sét nổ theo nhát kiếm.', dmg: 2.5 },
+  loi_an:      { name: 'Thiên Lôi Ấn',  cost: 24,  desc: 'Sét giáng 180% công, địch tê liệt 1 lượt.', dmg: 1.8, freeze: true, stun: true },
+  van_loi:     { name: 'Vạn Lôi Phá',   cost: 36, desc: 'Mưa sét 450% công, xuyên giáp.', dmg: 4.5, pierce: true },
 };
 
 // ---- Cấp độ ----
@@ -198,7 +214,7 @@ const SLOT_PRICE = { weapon: 1.2, armor: 1, ring: 0.8, necklace: 0.8, hat: 0.7, 
 
 export const ITEMS = {
   thuoc:   { name: 'Kim sang dược', slot: 'use', price: 30, use: { heal: 0.35 }, desc: 'Hồi 35% sinh lực trong trận' },
-  ruou:    { name: 'Rượu Túy Tiên', slot: 'use', price: 40, use: { energy: 6 },  desc: '+6 linh khí trong trận' },
+  ruou:    { name: 'Rượu Túy Tiên', slot: 'use', price: 40, use: { energy: 12 }, desc: '+1 vạch linh khí trong trận' },
   tay_tuy: { name: 'Tẩy Tủy Đan',   slot: 'misc', price: 2000, desc: 'Trả lại toàn bộ điểm tiềm năng đã cộng để cộng lại từ đầu' },
 };
 for (const slot of SLOTS) {

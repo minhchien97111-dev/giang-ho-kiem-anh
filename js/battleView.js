@@ -2,7 +2,7 @@
 import { Battle } from './battle.js';
 import { isAdjacent } from './board.js';
 import { h, sleep, modal, toast } from './ui.js';
-import { SKILLS, ITEMS, ELEMENTS, ROWS, COLS, CLASSES, SKILL_UNLOCK_LEVELS, MAX_ENERGY, MAX_MORALE, elementMult, glowTier } from './data.js';
+import { SKILLS, ITEMS, ELEMENTS, ROWS, COLS, CLASSES, SKILL_UNLOCK_LEVELS, MAX_ENERGY, MAX_MORALE, ENERGY_SEG, ENERGY_BARS, energyText, skillBars, elementMult, glowTier } from './data.js';
 import { weaponColor } from './art/glow.js';
 import { haptic, onViewChange } from './tg.js';
 import { THEMES } from './level.js';
@@ -17,7 +17,7 @@ import { createSkillFx, tintedCopy } from './art/skillfx.js';
 const FX_TEXT = {
   khien: (a) => `+${a} giáp`,
   sam: (a) => `+${a}`,
-  phu: (a) => `+${a} linh khí`,
+  phu: (a) => `+${energyText(a)} vạch linh khí`,
   tien: (a) => `+${a} tiền`,
   ngoc: (a) => `+${a} KN`,
   trong: (a) => `+${a} hào khí`,
@@ -57,7 +57,7 @@ function plate(f, side, look, boss, gauge) {
   const hpFill = h('div', { class: 'bar-fill hp' });
   const hpText = h('span', { class: 'bar-text' });
   const armorEl = h('span', { class: 'armor' });
-  const enEl = h('div', { class: 'pipbar en', title: 'Linh khí' }, pips(MAX_ENERGY / 2, () => '#ffd24a'));
+  const enEl = h('div', { class: 'pipbar en', title: 'Linh khí' }, pips(ENERGY_BARS, () => '#ffd24a'));
   const statusEl = h('div', { class: 'statuses' });
   const moEl = gauge ? null : h('div', { class: 'pipbar mo', title: 'Hào khí' }, pips(MAX_MORALE, moraleColor));
   const gaFill = gauge ? h('div', { class: 'bar-fill ga' }) : null;
@@ -78,7 +78,7 @@ function plate(f, side, look, boss, gauge) {
     hpLag.style.width = pct;
     el.classList.toggle('low', s.hp > 0 && s.hp / s.maxHp < 0.3);
     hpText.textContent = `${s.hp}/${s.maxHp}`;
-    [...enEl.children].forEach((x, i) => x.style.setProperty('--on', clamp(s.energy / 2 - i, 0, 1)));
+    [...enEl.children].forEach((x, i) => x.style.setProperty('--on', clamp(s.energy / ENERGY_SEG - i, 0, 1)));
     enEl.classList.toggle('full', s.energy >= MAX_ENERGY);
     if (moEl) {
       [...moEl.children].forEach((x, i) => x.style.setProperty('--on', i < s.morale ? 1 : 0));
@@ -740,7 +740,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
         if (ev.armorGain) { floatOn(who, `+${ev.armorGain} giáp`, 'fx-khien big'); pulse(actorOf(who), 'guard', 600); }
         // trạng thái hiện sau và thấp hơn, để không che số sát thương
         const note = (text, cls) => later(240, () => { const p = bodyAt(tgt, 0.26); floatText(p.x, p.y, text, cls); });
-        if (ev.dodged) { /* né rồi: không hiện hiệu ứng lên địch */ } else if (ev.drained) { note(`-${ev.drained} linh khí`, 'fx-phu'); fx.orbs(bodyAt(tgt, 0.5), centerOf(plateOf(who).enEl), '#c478ff', 9); }
+        if (ev.dodged) { /* né rồi: không hiện hiệu ứng lên địch */ } else if (ev.drained) { note(`-${energyText(ev.drained)} vạch linh khí`, 'fx-phu'); fx.orbs(bodyAt(tgt, 0.5), centerOf(plateOf(who).enEl), '#c478ff', 9); }
         if (sk.freeze && !ev.dodged) { note(sk.stun ? 'Tê liệt!' : 'Đóng băng!', sk.stun ? 'fx-loi' : 'fx-thuy'); actorOf(tgt).classList.add('frozen'); actorOf(tgt).classList.toggle('stun', !!sk.stun); }
         if (sk.dot && !ev.dodged) note(sk.dot.kind === 'burn' ? 'Thiêu đốt!' : 'Trúng độc!', sk.dot.kind === 'burn' ? 'fx-dot' : 'fx-sam');
         if (sk.cleanse) actorOf(who).classList.remove('frozen');
@@ -752,7 +752,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
       case 'item': {
         const C = foot.p;
         if (ev.healed) { floatOn('p', `+${ev.healed}`, 'fx-sam big'); fx.rise(C.x, C.y, C.h * 0.6, HEAL, 14); }
-        if (ev.energy) { floatOn('p', `+${ev.energy} linh khí`, 'fx-phu big'); fx.orbs(bodyAt('p', 0.5), centerOf(pPlate.enEl), '#ffd24a', 7); }
+        if (ev.energy) { floatOn('p', `+${energyText(ev.energy)} vạch linh khí`, 'fx-phu big'); fx.orbs(bodyAt('p', 0.5), centerOf(pPlate.enEl), '#ffd24a', 7); }
         updatePanels(ev.snap);
         await sleep(450);
         break;
@@ -879,7 +879,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   const skillBtns = classSkills.map((id, i) => {
     const sk = SKILLS[id];
     const learned = battle.p.skills.includes(id);
-    const cost = h('i', { class: 'cost-tag' }, learned ? String(sk.cost) : '');
+    const cost = h('i', { class: 'cost-tag bars', title: `${skillBars(sk)} vạch linh khí` }, ...Array.from({ length: skillBars(sk) }, () => h('b')));
     const btn = h('button', {
       class: `orb-btn e-${battle.p.element} ${learned ? '' : 'locked'}`, 'data-skill': id,
       onclick: () => onSkill(id, learned, canAct() && learned && battle.canUseSkill(id)),
@@ -917,7 +917,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     if (!learned) { toast(`${sk.name}: học ở cấp ${SKILL_UNLOCK_LEVELS[classSkills.indexOf(id)]}`); return; }
     if (!usable) {
       if (!live && battle.flags.skill && battle.turn === 'p') toast('Mỗi lượt chỉ dùng 1 tuyệt chiêu');
-      else toast(`${sk.name} (${sk.cost} linh khí): ${sk.desc}`);
+      else toast(`${sk.name} (${skillBars(sk)} vạch linh khí): ${sk.desc}`);
       return;
     }
     locked = true;

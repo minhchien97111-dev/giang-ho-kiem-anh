@@ -6,7 +6,7 @@
 import {
   createGrid, findGroups, findMoves, clearAndCollapse, shuffleGrid, isAdjacent, swapCells,
 } from './board.js';
-import { TILE_TYPES, ROWS, COLS, MAX_ENERGY, MAX_MORALE, SKILLS, ITEMS, elementMult, dodgeChance, defK } from './data.js';
+import { TILE_TYPES, ROWS, COLS, MAX_ENERGY, MAX_MORALE, SKILLS, ITEMS, elementMult, dodgeChance, defK, energyGain } from './data.js';
 
 // Hằng số cân bằng
 const HEAL_PER_TILE = 0.025;   // mỗi ô sâm hồi 2.5% máu tối đa
@@ -21,7 +21,7 @@ export const MORALE_MULT = 2;  // hào khí đầy: đòn kế tiếp (bộ ki�
 export const GAUGE_STEP = 0.22;     // mỗi nước đi của ta cộng 22% thanh địch (để đi nhanh hay chậm đều công bằng)
 export const GAUGE_PUSH = 0.15;     // xếp từ 4 ô: không cộng mà đẩy lùi 15%
 export const STRIKE_MULT = 2.6;     // đòn của địch mỗi khi thanh đầy (nhân với công)
-const ENEMY_ENERGY = 3;             // linh khí địch tự tích sau mỗi lần ra tay
+const ENEMY_ENERGY = 3;             // linh khí địch tự tích sau mỗi lần ra tay (1/4 vạch, bằng người chơi ăn 3 ô)
 export const DOT_SECONDS = 3;       // bỏng/độc: 3 giây tính một "lượt"
 const FREEZE_SECONDS = { p: 2.5, e: 5 }; // đóng băng: ta khựng tay / thanh của địch đứng yên
 const RAGE_ACT = 16;                // từ lần ra tay này địch mạnh dần để trận không kéo dài mãi
@@ -158,7 +158,7 @@ export class Battle {
         break;
       }
       case 'phu': {
-        const gain = Math.round(n * mult);
+        const gain = energyGain(n); // theo số ô, liên hoàn không cộng thêm
         const real = Math.min(a.maxEnergy - a.energy, gain);
         a.energy += real;
         fx.amount = real;

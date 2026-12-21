@@ -1,6 +1,6 @@
 /* Màn hình trận đấu. JS đặt vị trí từng phần, tệp này lo hình thức. */
 @property --fill { syntax: '<percentage>'; inherits: true; initial-value: 0%; }
-@property --on { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --on { syntax: '<number>'; inherits: true; initial-value: 0; } /* phải kế thừa: vạch tô ở ::after của ô */
 
 .battle { position: fixed; left: 0; top: 0; width: 100vw; height: var(--vh); overflow: hidden; background: #1a1433; touch-action: none; }
 .battle > * { position: absolute; }
@@ -114,7 +114,10 @@
 .plate.enemy .pipbar { direction: rtl; } .plate.enemy .pipbar i { transform: skewX(18deg); } .plate.enemy .pipbar i::after { transform-origin: 100% 0; }
 .pipbar i::after { transform: scaleX(calc(var(--on))); }
 .pipbar i { transition: --on .25s; }
-.pipbar.en { --glow: #ffd24a; } .pipbar.mo { --glow: #ff6a3a; }
+.pipbar.en { --glow: #ffd24a; gap: 4px; height: 7px; } .pipbar.mo { --glow: #ff6a3a; }
+/* chiêu tốn mấy vạch linh khí thì hiện mấy vạch trên huy hiệu */
+.cost-tag.bars { display: flex; gap: 2px; align-items: center; justify-content: center; min-width: 0; padding: 4px 5px; line-height: 0; }
+.cost-tag.bars b { display: block; width: 4px; height: 9px; border-radius: 1px; background: #3a1a08; transform: skewX(-14deg); }
 .pipbar.full { filter: drop-shadow(0 0 4px var(--glow)); animation: lowhp .8s ease-in-out infinite; }
 /* thanh hành động của chủ tướng: đầy từ phải sang, hướng về phía ta */
 .bar.gabar { height: 9px; margin: -1px 0 -2px; }

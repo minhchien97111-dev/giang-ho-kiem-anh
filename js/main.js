@@ -2,7 +2,7 @@
 import { boltFrame } from './boltFrame.js';
 import {
   GAME_TITLE, itemName, CLASSES, ELEMENTS, ELEMENT_RULE, SKILLS, ITEMS, TERRITORIES, TITLES, SKILL_UNLOCK_LEVELS, MAX_CONSUMABLE,
-  MAX_ENERGY, ARENA_NAMES, ARENA_STAKES, ARENA_KINDS, xpToNext, makeEnemy, battleMode, titleFor,
+  MAX_ENERGY, skillBars, ARENA_NAMES, ARENA_STAKES, ARENA_KINDS, xpToNext, makeEnemy, battleMode, titleFor,
   MAX_ENH, MAX_STONE, ENH_SLOTS, ENH_RATE, CHARMS, MERGE_N, MERGE_RATE, glowTier, stoneGrade, mergeCoins,
   MAX_LEVEL, SLOTS, SLOT_NAMES, GEAR_LEVELS, ATTRS, POINTS_PER_LEVEL, isGear, qualityOf,
   RARITY, SETS, SET_KEYS, setLineText, gearName, lineRange, MATS, MAT_KEYS, MAT_GRADES, RECIPES, CRAFT_ODDS, SET_ODDS, dismantleGain, territoryBand, matGrade,
@@ -1136,7 +1136,7 @@ function skillPanel() {
     h('div', { class: 'shop-list' }, c.skills.map((id, i) => h('div', { class: `shop-row ${learned.includes(id) ? '' : 'locked'}` },
       h('div', { class: 'item-ico' }, iconImg(id, 36)),
       h('div', { class: 'shop-info' },
-        h('b', {}, SKILLS[id].name, h('small', { class: 'muted' }, ` · ${SKILLS[id].cost} linh khí`)),
+        h('b', {}, SKILLS[id].name, h('small', { class: 'muted' }, ` · ${skillBars(SKILLS[id])} vạch linh khí`)),
         h('small', {}, SKILLS[id].desc),
         learned.includes(id) ? null : h('small', { class: 'gold' }, `Học ở cấp ${SKILL_UNLOCK_LEVELS[i]}`))))),
     h('h3', {}, 'Tước hiệu'),
@@ -1187,7 +1187,7 @@ function settings() {
     h('h3', {}, 'Khác'),
     h('button', { class: 'btn', onclick: () => home() }, 'Về màn hình chào'),
     h('button', { class: 'btn danger', onclick: startNew }, 'Xóa nhân vật, chơi lại'),
-    h('p', { class: 'muted small about' }, `${GAME_TITLE} v0.14.4. Game kiếm hiệp gốc, thế giới và nhân vật hư cấu. Nhân vật, đồ, ô cờ, bản đồ và cảnh vật vẽ bằng Google Flow (Gemini).`));
+    h('p', { class: 'muted small about' }, `${GAME_TITLE} v0.14.5. Game kiếm hiệp gốc, thế giới và nhân vật hư cấu. Nhân vật, đồ, ô cờ, bản đồ và cảnh vật vẽ bằng Google Flow (Gemini).`));
 }
 
 // ---------- Khởi động ----------
