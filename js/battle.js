@@ -130,49 +130,49 @@ export class Battle {
   }
 
   // ---- Hiệu ứng của một nhóm ô ----
-  applyGroup(who, group, combo) {
+  applyGroup(who, group) {
     const a = this.fighter(who);
     const n = group.size;
-    const mult = 1 + 0.25 * combo;
+    // Ăn bộ nào tính bộ đó: ô rơi tạo bộ mới (liên hoàn) cũng chỉ tính đúng như một lần ăn, không nhân thêm
     const fx = { kind: group.type, who, size: n };
     switch (group.type) {
       case 'dao': {
         const rally = a.morale >= MAX_MORALE; // xung trận: dùng hết hào khí
         if (rally) a.morale = 0;
-        const raw = a.atk * DAO_MULT * (n / 3) * mult * (1 + (a.passive.daoBonus || 0)) * (rally ? MORALE_MULT : 1);
+        const raw = a.atk * DAO_MULT * (n / 3) * (1 + (a.passive.daoBonus || 0)) * (rally ? MORALE_MULT : 1);
         Object.assign(fx, this.damage(who, raw, { source: 'tile' }), { rally });
         break;
       }
       case 'khien': {
         const cap = Math.round(a.maxHp * ARMOR_CAP);
         const before = a.armor;
-        a.armor = Math.max(a.armor, Math.min(cap, a.armor + Math.round(a.maxHp * ARMOR_PER_TILE * n * mult)));
+        a.armor = Math.max(a.armor, Math.min(cap, a.armor + Math.round(a.maxHp * ARMOR_PER_TILE * n)));
         fx.amount = a.armor - before;
         break;
       }
       case 'sam': {
-        const heal = Math.round(a.maxHp * HEAL_PER_TILE * n * mult * (1 + (a.passive.healBonus || 0)));
+        const heal = Math.round(a.maxHp * HEAL_PER_TILE * n * (1 + (a.passive.healBonus || 0)));
         const real = Math.min(a.maxHp - a.hp, heal);
         a.hp += real;
         fx.amount = real;
         break;
       }
       case 'phu': {
-        const gain = Math.round(energyGain(n) * mult * (1 + (a.passive.energyBonus || 0))); // theo số ô, nhân liên hoàn và hệ Thủy
+        const gain = Math.round(energyGain(n) * (1 + (a.passive.energyBonus || 0))); // theo số ô, hệ Thủy được thêm
         const real = Math.min(a.maxEnergy - a.energy, gain);
         a.energy += real;
         fx.amount = real;
         break;
       }
       case 'trong': {
-        const real = Math.min(MAX_MORALE - a.morale, Math.round(n * mult * (1 + (a.passive.moraleBonus || 0)))); // hệ Hỏa ăn được nhiều hơn
+        const real = Math.min(MAX_MORALE - a.morale, Math.round(n * (1 + (a.passive.moraleBonus || 0)))); // hệ Hỏa ăn được nhiều hơn
         a.morale += real;
         fx.amount = real;
         break;
       }
       case 'tien': {
         if (a.isPlayer) {
-          const v = Math.round(n * this.coinTile * mult * this.coinMult);
+          const v = Math.round(n * this.coinTile * this.coinMult);
           this.earned.coins += v;
           fx.amount = v;
         } else fx.amount = 0;
@@ -180,7 +180,7 @@ export class Battle {
       }
       case 'ngoc': {
         if (a.isPlayer) {
-          const v = Math.round(n * this.xpTile * mult * this.xpMult);
+          const v = Math.round(n * this.xpTile * this.xpMult);
           this.earned.xp += v;
           fx.amount = v;
         } else fx.amount = 0;
@@ -209,7 +209,7 @@ export class Battle {
     let extra = false;
     let current = groups;
     while (current.length) {
-      const fx = current.map((g) => this.applyGroup(who, g, combo));
+      const fx = current.map((g) => this.applyGroup(who, g));
       if (current.some((g) => g.size >= 4)) extra = true;
       const res = clearAndCollapse(this.grid, current, this.rng, TILE_TYPES);
       events.push({ type: 'cascade', who, combo, groups: current, fx, ...res, snap: this.snap() });

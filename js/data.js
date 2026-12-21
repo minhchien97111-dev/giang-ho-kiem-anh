@@ -12,7 +12,7 @@ export const ENERGY_SEG = 12;
 export const ENERGY_BARS = 3;
 export const MAX_ENERGY = ENERGY_SEG * ENERGY_BARS;
 // Ăn ô linh phù: 3 ô = 1/4 vạch (4 lần mới đủ 1 vạch), 4 ô = 1/3, 5 ô = 1/2, 6 ô = 3/4, 7 ô = 1 vạch,
-// mỗi ô thêm từ ô thứ 8 được 1/4 vạch. Liên hoàn nhân thêm như các ô khác (+25% mỗi bậc), hệ Thủy được thêm 50%.
+// mỗi ô thêm từ ô thứ 8 được 1/4 vạch. Liên hoàn cũng chỉ tính như một lần ăn. Hệ Thủy được thêm 50%.
 const ENERGY_BY_SIZE = [0, 0, 0, 3, 4, 6, 9, 12];
 export function energyGain(n) { return n <= 7 ? ENERGY_BY_SIZE[n] : 12 + 3 * (n - 7); }
 // Số vạch linh khí viết gọn, làm tròn tới phân số gần nhất: 3 -> "¼", 18 -> "1½", 5 -> "⅓"
