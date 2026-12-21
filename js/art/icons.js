@@ -266,6 +266,7 @@ const PAINTED = new Set([
   'dao', 'khien', 'sam', 'tien', 'ngoc', 'phu', 'trong', 'swords', 'binh_thuoc',
   // menu Tháp, Lôi đài, Thành tựu, Cài đặt; lực chiến, kim bài xếp hạng, linh đan, huy chương thành tựu
   'thap', 'loi_dai', 'kim_bai', 'banh_rang', 'linh_dan', 'luc_chien', 'huy_vang', 'huy_bac', 'huy_dong',
+  'tu_dong', 'dong_ho', 'tam_dung', 'co_rong', // treo máy
 ]);
 export const isPainted = (name) => PAINTED.has(name);
 export function addPainted(...names) { for (const n of names) PAINTED.add(n); }

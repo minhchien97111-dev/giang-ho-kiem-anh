@@ -1,12 +1,12 @@
-// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.15.1, bản 3c033fcd96e0, 237 tệp.
+// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.15.2, bản 4321537b366e, 242 tệp.
 // Mở lần đầu: tải sẵn mọi tệp. Có bản mới: chỉ tải các tệp đã đổi (so mã băm), tệp khác lấy lại từ bản cũ.
 // Khi chơi: mã (html, js, css) lấy bản mới nếu có mạng (chờ tối đa 3 giây), ảnh lấy từ máy.
-const VERSION = '3c033fcd96e0';
+const VERSION = '4321537b366e';
 const CACHE = 'giang-ho-' + VERSION;
 const FILES = {
   "./": 'ed26737903',
   "css/battle.css": 'a88b08204c',
-  "css/style.css": '907ac46a1d',
+  "css/style.css": '393f80f237',
   "img/app/apple-touch-icon.png": 'a0fa11c79f',
   "img/app/icon-192.png": 'af913f5891',
   "img/app/icon-512.png": '0f1036a12b',
@@ -45,6 +45,7 @@ const FILES = {
   "img/do/bh_vang.webp": '8d96ead092',
   "img/do/binh_thuoc.webp": '79b2405eee',
   "img/do/bua_ho.webp": '4622c6dfb9',
+  "img/do/co_rong.webp": 'd7173216b4',
   "img/do/coin.webp": '888f84d270',
   "img/do/da1.webp": '3cd26a3a9a',
   "img/do/da10.webp": 'e43d65e82f',
@@ -62,6 +63,7 @@ const FILES = {
   "img/do/dao3.webp": '1e19fd8b61',
   "img/do/dao4.webp": '9baedbe84e',
   "img/do/dao5.webp": 'c11da0f653',
+  "img/do/dong_ho.webp": '1fac4c0496',
   "img/do/flag.webp": '3f58b4e46d',
   "img/do/giap1.webp": '6d45036103',
   "img/do/giap2.webp": '4f370ca396',
@@ -106,6 +108,7 @@ const FILES = {
   "img/do/sam.webp": 'f6247cecec',
   "img/do/scroll.webp": 'deabf2eb7d',
   "img/do/swords.webp": 'edd33ff256',
+  "img/do/tam_dung.webp": 'd8e79ce551',
   "img/do/thap.webp": '1b17cb5ccb',
   "img/do/tien.webp": '2ca210d16b',
   "img/do/trong.webp": '6c27bc35fa',
@@ -114,6 +117,7 @@ const FILES = {
   "img/do/truong3.webp": 'a9bec1f432',
   "img/do/truong4.webp": '96ba2ccca4',
   "img/do/truong5.webp": 'eb8ab4d3d9',
+  "img/do/tu_dong.webp": 'bd0e601366',
   "img/do/tui_gam.webp": '738229500f',
   "img/do/vong_ngoc.webp": '842f7d2515',
   "img/heo_hoa.webp": '5dbc76899a',
@@ -216,7 +220,7 @@ const FILES = {
   "js/art/draw.js": 'be5f0bd0ce',
   "js/art/fx.js": '0d6874b0b7',
   "js/art/glow.js": '60ba1270d5',
-  "js/art/icons.js": '3b67736529',
+  "js/art/icons.js": '1256abde43',
   "js/art/people.js": '9b9cc70c17',
   "js/art/props.js": '8b5a4546c5',
   "js/art/scenery.js": '6f0c5829dd',
@@ -225,21 +229,22 @@ const FILES = {
   "js/art/sprites.js": '0301211930',
   "js/art/weapons.js": '496c11faea',
   "js/art/worldmap.js": '9bad41e70d',
-  "js/battle.js": 'a01d02101d',
-  "js/battleView.js": '73a915d35c',
+  "js/battle.js": 'e79a155fe0',
+  "js/battleView.js": 'd1475d376a',
   "js/board.js": '120847c86b',
   "js/boltFrame.js": 'dcc6bfcc90',
   "js/data.js": 'c692581b34',
-  "js/explore.js": 'cae39d593e',
+  "js/explore.js": '588651986f',
+  "js/farm.js": '558d16700a',
   "js/level.js": 'd8649d00d2',
-  "js/main.js": '0c7f2bf840',
+  "js/main.js": '9ad58fd65e',
   "js/rng.js": 'ac7004acd1',
   "js/save.js": '121e43778b',
   "js/state.js": 'ba9bc310aa',
   "js/tg.js": '5186905c55',
   "js/ui.js": '6e3e8c0b31',
   "js/update.js": '874665738e',
-  "js/version.js": 'ac8ae61e88',
+  "js/version.js": 'dc72ff8c50',
   "manifest.webmanifest": '9a6dc9bc3b',
 };
 const SCOPE = new URL(self.registration.scope);

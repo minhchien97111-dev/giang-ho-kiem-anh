@@ -1,5 +1,6 @@
 // Màn hình trận đấu: cảnh chiến trường + bàn cờ. Phát hoạt ảnh theo sự kiện từ Battle.
 import { Battle } from './battle.js';
+import { autoDecide, battlePref } from './farm.js';
 import { isAdjacent } from './board.js';
 import { h, sleep as rawSleep, modal, toast } from './ui.js';
 import { SKILLS, ITEMS, ELEMENTS, ROWS, COLS, CLASSES, SKILL_UNLOCK_LEVELS, MAX_ENERGY, MAX_MORALE, ENERGY_SEG, ENERGY_BARS, energyText, skillBars, elementMult, glowTier, MONS, lookSize, wideLook } from './data.js';
@@ -115,6 +116,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     items: { thuoc: S.consumables.thuoc || 0, ruou: S.consumables.ruou || 0 },
     aiNoise: ctx.aiNoise ?? 2,
     mode,
+    pref: battlePref(S),
   });
   const live = mode === 'gauge'; // trận chủ tướng: đánh liên tục, địch ra đòn theo thanh hành động
   spd = 1;
@@ -878,13 +880,13 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   }
   const canAct = () => !locked && !enemyBusy && !battle.over && battle.turn === 'p' && !(live && battle.isFrozen('p'));
 
-  // Tự đánh: máu thấp thì uống thuốc, đủ linh khí thì dùng chiêu, còn lại đi nước tốt nhất
+  // Tự đánh: máu thấp thì uống thuốc, đủ linh khí thì dùng chiêu, còn lại đi nước tốt nhất (theo cách đặt ở bảng Tự động)
   function autoStep() {
-    if (battle.p.hp < battle.p.maxHp * 0.35 && battle.canUseItem('thuoc')) { onItem('thuoc', true); return; }
-    const sk = battle.aiChooseSkill();
-    if (sk) { onSkill(sk, true, true); return; }
-    const m = battle.aiChooseMove();
-    if (m) doSwap(m.a, m.b);
+    const d = autoDecide(battle);
+    if (!d) return;
+    if (d.item) onItem(d.item, true);
+    else if (d.skill) onSkill(d.skill, true, true);
+    else doSwap(d.move.a, d.move.b);
   }
   function toggleAuto() {
     auto = !auto;
@@ -1110,6 +1112,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   later(560, () => announce(enemy.boss ? 'Quyết chiến!' : 'Khai chiến!', enemy.boss ? 'lose' : 'extra', 1000));
   later(1300, () => say('e', enemy.boss ? SAY.boss : SAY.start, true, true));
   later(2400, () => { if (!locked && !battle.over) turnBanner(); });
+  if (ctx.farm) later(900, () => { if (!auto && !battle.over) toggleAuto(); }); // trận do treo máy: tự đánh luôn
   requestAnimationFrame(frame);
 
   return battle;

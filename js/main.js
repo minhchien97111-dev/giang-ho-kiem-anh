@@ -5,7 +5,7 @@ import {
   MAX_ENERGY, skillBars, ARENA_NAMES, arenaStakes, ARENA_KINDS, xpToNext, makeEnemy, battleMode, titleFor,
   towerFoe, towerReward, towerLevel, isTowerLord, ladderFoe, LADDER_SIZE, LADDER_REACH, LADDER_MILESTONES, territoryRoster, ladderLevel, powerNeed,
   MAX_ENH, MAX_STONE, ENH_SLOTS, ENH_RATE, CHARMS, MERGE_N, MERGE_RATE, glowTier, stoneGrade, mergeCoins,
-  MAX_LEVEL, SLOTS, SLOT_NAMES, GEAR_LEVELS, ATTRS, POINTS_PER_LEVEL, isGear, qualityOf,
+  TILES, TILE_TYPES, MAX_LEVEL, SLOTS, SLOT_NAMES, GEAR_LEVELS, ATTRS, POINTS_PER_LEVEL, isGear, qualityOf,
   RARITY, SETS, SET_KEYS, setLineText, gearName, lineRange, MATS, MAT_KEYS, MAT_GRADES, RECIPES, CRAFT_ODDS, SET_ODDS, dismantleGain, territoryBand, matGrade,
 } from './data.js';
 import {
@@ -15,6 +15,7 @@ import {
   allGear, findGear, gearStats, gearLines, pointsLeft, pointsTotal, addPoints, autoPoints, resetPoints,
   setCounts, setBonus, craftCheck, craft, dismantle, totalMats, powerOf as heroPower, ladderTargets,
 } from './state.js';
+import { farmCfg, saveFarmCfg, setWake, FARM_LOSS_STOP } from './farm.js';
 import { ACHIEVEMENTS, ACH_GROUPS, achProgress, checkAchievements, achClaimable, claimAchievement } from './achieve.js';
 import { loadGame, saveGame, deleteSave, exportCode, importCode } from './save.js';
 import { initTelegram, telegramUserName, setBack, hasNativeBack, haptic, setHaptics, confirmDialog, inTelegram, onViewChange } from './tg.js';
@@ -387,7 +388,10 @@ function worldMap(selected = null) {
 // ---------- Hành quân ----------
 let session = null;
 function goExplore(i, fresh = false) {
-  if (fresh || !session || session.tIndex !== i) session = newSession(S, i);
+  if (fresh || !session || session.tIndex !== i) {
+    if (session && session.farm && session.farm.on) setWake(false); // đổi vùng là thôi treo máy
+    session = newSession(S, i);
+  }
   if (S.at !== i) { S.at = i; persist(); } // vào lại game thì ở đúng vùng này
   const c = CLASSES[S.classId];
   const openWorld = () => worldMap(isConquered(S, i) ? null : i);
@@ -398,6 +402,7 @@ function goExplore(i, fresh = false) {
     onMe: () => character(),
     onWorld: openWorld,
     onBack: () => home(),
+    onFarm: () => farmScreen(i),
     menu: [
       { label: 'Nhân vật', icon: 'bag', tint: '#2a7ad8', badge: pointsLeft(S) > 0, go: () => character() },
       { label: 'Lò rèn', icon: 'anvil', tint: '#d87a1e', go: () => enhanceScreen() },
@@ -416,9 +421,19 @@ function fightMonster(m) {
   const i = session.tIndex;
   const t = TERRITORIES[i];
   const label = m.rank === 'boss' ? 'Đại chiến' : m.rank === 'elite' ? 'Giữ cổng trại' : m.champ ? 'Tinh anh' : 'Giao tranh';
-  fight(m.enemy, { kind: 'campaign', tIndex: i, rank: m.rank || 'normal', title: `${t.place} · ${label}`, theme: THEMES[i].id }, (r, battle) => {
+  const farm = session.farm && session.farm.on ? session.farm : null;
+  fight(m.enemy, { kind: 'campaign', tIndex: i, rank: m.rank || 'normal', title: `${t.place} · ${label}`, theme: THEMES[i].id, farm: !!farm }, (r, battle) => {
+    if (farm) {
+      // treo máy: đếm trận, thua liền mấy trận hoặc tự rút lui thì dừng
+      if (battle.surrendered) { farm.on = false; setWake(false); } else if (r.win) {
+        farm.wins++; farm.lossRow = 0; farm.xp += r.xp || 0; farm.coins += r.coins || 0;
+      } else {
+        farm.losses++; farm.lossRow++;
+        if (farm.lossRow >= FARM_LOSS_STOP) { farm.on = false; setWake(false); setTimeout(() => toast(`Thua ${FARM_LOSS_STOP} trận liền nên đã dừng treo máy. Hãy chọn quái yếu hơn hoặc luyện thêm.`), 900); }
+      }
+    }
     if (r.win) {
-      if (m.rank !== 'boss') { m.alive = false; m.deadAt = Date.now(); } // hồi sinh sau RESPAWN_MS
+      if (m.rank !== 'boss') { m.alive = false; m.deadAt = Date.now(); } // về map là hiện lại ngay
       else session.hero = { x: m.x - 64, y: m.y, facing: 1 }; // đứng lùi lại trước mặt chủ tướng
       m.stun = 1500;
     } else {
@@ -432,6 +447,103 @@ function fightMonster(m) {
     }
     goExplore(i);
   });
+}
+
+// ---------- Tự động (treo máy) ----------
+// Nhân vật tự đi đánh quái đã chọn ở vùng đang đứng, tự đánh trận theo cách đặt ở đây (cách này dùng cho cả nút Tự đánh trong mọi trận)
+const ORDER_HINT = ['dao', 'trong', 'phu', 'sam', 'khien', 'ngoc', 'tien']; // thứ tự gợi ý khi bắt đầu tự sắp
+let farmSel = 0;
+function farmScreen(i) {
+  const c = farmCfg(S);
+  const save = () => { saveFarmCfg(S, c); persist(); };
+  const redraw = () => { save(); const y = window.scrollY; farmScreen(i); window.scrollTo(0, y); };
+  if (!session || session.tIndex !== i) session = newSession(S, i);
+  const roster = session.roster;
+  const t = TERRITORIES[i];
+  const on = !!(session.farm && session.farm.on);
+  // các loại quân thường của vùng, gộp theo tên
+  const kinds = new Map();
+  for (const e of roster.normals) {
+    const k = kinds.get(e.name) || { name: e.name, lo: e.level, hi: e.level, e };
+    k.lo = Math.min(k.lo, e.level); k.hi = Math.max(k.hi, e.level);
+    kinds.set(e.name, k);
+  }
+  const all = [...kinds.keys()];
+  const picked = () => c.pick[i] || all;
+  const check = (label, val, set, sub = null, extra = null) => h('label', { class: 'fm-check' },
+    h('input', { type: 'checkbox', checked: val, onchange: (ev) => { set(ev.target.checked); save(); } }),
+    extra, h('span', { class: 'fm-lb' }, h('b', {}, label), sub ? h('small', {}, sub) : null));
+  const face = (e) => h('span', { class: `fm-face stage-sprite e-${e.element}` }, portrait(e.look, e.element, 30, { facing: -1, crop: 'face' }));
+  const monRows = [...kinds.values()].map((k) => check(k.name, picked().includes(k.name), (v) => {
+    const set = new Set(picked());
+    if (v) set.add(k.name); else set.delete(k.name);
+    c.pick[i] = all.filter((n) => set.has(n));
+  }, `Cấp ${k.lo === k.hi ? k.lo : `${k.lo}–${k.hi}`} · ${ELEMENTS[k.e.element].name}`, face(k.e)));
+  // tuyệt chiêu
+  const learned = unlockedSkills(S);
+  const skBtn = (id, label, ico, sub) => h('button', { class: `fm-skill ${c.skill === id ? 'on' : ''}`, onclick: () => { c.skill = id; redraw(); } },
+    h('span', { class: 'fm-sk-ico' }, ico), h('b', {}, label), h('small', {}, sub));
+  const skills = h('div', { class: 'fm-skills' },
+    skBtn('', 'Máy tự chọn', iconImg('tu_dong', 30), 'theo tình thế'),
+    learned.map((id) => skBtn(id, SKILLS[id].name, iconImg(id, 30), `${skillBars(SKILLS[id])} vạch`)));
+  // thứ tự ưu tiên ăn ô
+  const order = c.order || ORDER_HINT;
+  farmSel = Math.max(0, Math.min(order.length - 1, farmSel));
+  const move = (d) => {
+    const o = [...order];
+    const j = farmSel + d;
+    if (j < 0 || j >= o.length) return;
+    [o[farmSel], o[j]] = [o[j], o[farmSel]];
+    c.order = o;
+    farmSel = j;
+    redraw();
+  };
+  const tiles = h('div', { class: 'fm-order' }, order.map((k, j) => h('button', {
+    class: `fm-tile ${j === farmSel ? 'sel' : ''}`, title: TILES[k].name, onclick: () => { farmSel = j; redraw(); },
+  }, iconImg(k, 34), h('b', {}, String(j + 1)), h('small', {}, TILES[k].name))));
+  const potions = S.consumables.thuoc || 0;
+  const potion = h('label', { class: 'fm-check' },
+    h('input', { type: 'checkbox', checked: c.potionOn, onchange: (ev) => { c.potionOn = ev.target.checked; save(); } }),
+    h('span', { class: 'fm-lb' },
+      h('b', {}, 'Uống thuốc khi sinh lực dưới ',
+        h('input', { type: 'number', class: 'fm-num', min: 5, max: 95, step: 5, value: c.potion, onchange: (ev) => { c.potion = ev.target.value; save(); ev.target.value = farmCfg(S).potion; } }), ' %'),
+      h('small', { class: potions ? '' : 'warn' }, potions ? `Còn ${potions} bình thuốc` : 'Hết thuốc rồi, mua thêm ở Chợ')));
+  const start = () => {
+    if (!picked().length && !c.champ && !c.elite) return toast('Hãy chọn ít nhất một loại quái');
+    session.farm = { on: true, wins: 0, losses: 0, lossRow: 0, xp: 0, coins: 0 };
+    setWake(c.wake);
+    haptic('success');
+    goExplore(i);
+  };
+  const stopIt = () => { session.farm.on = false; setWake(false); toast('Đã dừng treo máy'); goExplore(i); };
+  screen('Tự động', () => goExplore(i),
+    h('div', { class: 'fm-head' }, iconImg('tu_dong', 46), h('p', {}, `Nhân vật tự đi đánh quái đã chọn ở ${t.place}, tự đánh trận, nhận tiền, kinh nghiệm, đồ rơi như thường. Chạm nút di chuyển hoặc bấm Dừng là thôi; thua ${FARM_LOSS_STOP} trận liền cũng tự dừng.`)),
+    h('h3', {}, 'Quái đánh'),
+    h('div', { class: 'fm-box' },
+      monRows,
+      check('Quái tinh anh', c.champ, (v) => { c.champ = v; }, 'Mạnh hơn nhiều, rơi đồ quý, dễ thua'),
+      check(`Phó tướng: ${roster.elite.name}`, c.elite, (v) => { c.elite = v; }, `Cấp ${roster.elite.level} · giữ cổng trại`, face(roster.elite)),
+      h('p', { class: 'muted small' }, 'Chủ tướng không tự đánh.')),
+    h('h3', {}, 'Tuyệt chiêu và thuốc'),
+    h('p', { class: 'muted small' }, 'Tuyệt chiêu tự dùng khi đủ linh khí, chọn 1.'),
+    skills,
+    potion,
+    h('h3', {}, 'Thứ tự ưu tiên ăn ô'),
+    h('p', { class: 'muted small' }, 'Ô xếp trước được ưu tiên ăn trước. Chạm một ô rồi bấm "‹ Trước" / "Sau ›" để dời.'),
+    tiles,
+    h('p', { class: `small ${c.order ? 'gold' : 'muted'}` }, c.order ? 'Đang dùng thứ tự tự đặt.' : 'Đang dùng cách mặc định: máy tự tính theo tình thế (thiếu máu ăn sâm, thiếu linh khí ăn phù…).'),
+    h('div', { class: 'fm-row' },
+      h('button', { class: 'btn', disabled: farmSel === 0, onclick: () => move(-1) }, '‹ Trước'),
+      h('button', { class: 'btn', disabled: farmSel === order.length - 1, onclick: () => move(1) }, 'Sau ›'),
+      h('button', { class: 'btn', disabled: !c.order, onclick: () => { c.order = null; redraw(); } }, 'Mặc định')),
+    check('Ưu tiên ăn hàng 4, 5 (được thêm lượt)', c.prefer45, (v) => { c.prefer45 = v; }, 'Bỏ tích: ăn đúng theo thứ tự trên, hàng 4, 5 chỉ dùng khi hai nước bằng điểm.'),
+    check('Sinh lực thấp thì ưu tiên ăn nhân sâm', c.lowHpSam, (v) => { c.lowHpSam = v; }, 'Dưới 40% sinh lực.'),
+    check('Ăn hàng 4, 5 trước khi dùng tuyệt chiêu', c.extraFirst, (v) => { c.extraFirst = v; }, 'Đủ linh khí mà có nước được thêm lượt thì đi nước đó trước, dùng chiêu ở lượt thêm.'),
+    check('Tăng tốc ×2 khi tự đánh', !!S.settings.fast2, (v) => { S.settings.fast2 = v; }),
+    check('Giữ màn hình luôn sáng khi treo máy', c.wake, (v) => { c.wake = v; }, 'Khoá máy hoặc thoát app thì nhân vật đứng yên.'),
+    h('div', { class: 'fm-go' }, on
+      ? h('button', { class: 'btn danger big', onclick: stopIt }, 'Dừng treo máy')
+      : h('button', { class: 'btn primary big', onclick: start }, iconImg('tu_dong', 24), ' Bắt đầu')));
 }
 
 // ---------- Trận đấu & kết quả ----------
@@ -487,6 +599,7 @@ async function showResult(battle, enemy, ctx, back) {
     floatUp(lines);
     return;
   }
+  if (!r.win && ctx.farm && !battle.surrendered) { back(r, battle); return; } // treo máy thua: không hiện bảng, về map đánh tiếp
   const lines = rewardLines(r, ctx);
   const body = h('div', {},
     h('div', { class: `result-hero ${r.win ? 'win' : ''}` }, createActor(heroLook(), CLASSES[S.classId].element, { size: 156, state: r.win ? 'cheer' : 'down', enh: weaponPlus() }).el),

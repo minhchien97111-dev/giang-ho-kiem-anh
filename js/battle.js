@@ -54,7 +54,8 @@ export function makeFighter(spec, isPlayer) {
 }
 
 export class Battle {
-  constructor({ player, enemy, rng, coinTile = 2, xpTile = 1, coinMult = 1, xpMult = 1, items = {}, aiNoise = 2, mode = 'turn' }) {
+  // pref: cách tự đánh người chơi đặt trong bảng Tự động (thứ tự ưu tiên ăn ô, hàng 4-5, ăn sâm khi máu thấp); null là cách mặc định
+  constructor({ player, enemy, rng, coinTile = 2, xpTile = 1, coinMult = 1, xpMult = 1, items = {}, aiNoise = 2, mode = 'turn', pref = null }) {
     this.rng = rng;
     this.grid = createGrid(ROWS, COLS, rng, TILE_TYPES);
     this.p = makeFighter(player, true);
@@ -66,6 +67,7 @@ export class Battle {
     this.items = { ...items };
     this.aiNoise = aiNoise;
     this.mode = mode;
+    this.pref = pref;
     this.gauge = 0;                              // 0..1, thanh hành động của địch
     this.gaugeTime = enemy.gaugeTime || 40;      // số giây để đầy nếu ta đứng yên
     this.enemyActs = 0;
@@ -452,7 +454,35 @@ export class Battle {
       ngoc: a.isPlayer ? 0.6 : 0.15,
     };
     if (a.style) for (const k of Object.keys(a.style)) if (k in w) w[k] *= a.style[k];
+    const pf = who === 'p' && this.pref;
+    if (pf && pf.order) {
+      // thứ tự tự đặt: ô đứng đầu nặng nhất. Vẫn giữ vài phản xạ: hào khí đầy thì thôi ăn rượu, linh khí đầy thì thôi ăn phù, đầy máu thì thôi ăn sâm
+      const n = pf.order.length;
+      pf.order.forEach((k, i) => { w[k] = 1 + ((n - 1 - i) * 7) / Math.max(1, n - 1); });
+      if (a.morale >= MAX_MORALE) w.trong *= 0.15;
+      if (a.energy >= a.maxEnergy) w.phu *= 0.15;
+      if (a.hp >= a.maxHp) w.sam *= 0.15;
+    }
+    if (pf && pf.lowHpSam && a.hp < a.maxHp * 0.4) w.sam = Math.max(...Object.values(w)) + 2;
     return w;
+  }
+  // Điểm cộng cho bộ từ 4 ô (được thêm lượt): người chơi có thể bật ưu tiên hẳn, hoặc tắt để ăn đúng thứ tự (chỉ còn phân định khi bằng điểm)
+  extraBonus(who) {
+    const pf = who === 'p' && this.pref;
+    return pf ? (pf.prefer45 ? 16 : 0.05) : 6;
+  }
+  // Nước tốt nhất trong các nước được thêm lượt; không có thì null
+  aiExtraMove() {
+    const who = this.turn;
+    let best = null;
+    let bestScore = -Infinity;
+    for (const m of findMoves(this.grid)) {
+      const pv = previewMove(this.grid, m.a, m.b);
+      if (!pv.steps.some((gs) => gs.some((g) => g.size >= 4))) continue;
+      const sc = this.aiScore(who, pv.steps).score;
+      if (sc > bestScore) { bestScore = sc; best = m; }
+    }
+    return best;
   }
 
   // Điểm của các bộ ăn được trong một nước (steps: từng đợt liên hoàn). Tính cả hào khí đầy làm kiếm gấp đôi và đòn kết liễu.
@@ -466,7 +496,7 @@ export class Battle {
     let extra = false;
     for (const groups of steps) {
       for (const g of groups) {
-        if (g.size >= 4) { extra = true; score += 6; }
+        if (g.size >= 4) { extra = true; score += this.extraBonus(who); }
         if (g.type === 'trong') morale = Math.min(MAX_MORALE, morale + Math.round(g.size * (1 + (a.passive.moraleBonus || 0))));
         if (g.type === 'dao') {
           const rally = morale >= MAX_MORALE;
