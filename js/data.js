@@ -11,16 +11,18 @@ export const COLS = 8;
 export const ENERGY_SEG = 12;
 export const ENERGY_BARS = 3;
 export const MAX_ENERGY = ENERGY_SEG * ENERGY_BARS;
-// Ăn ô linh phù (liên hoàn không cộng thêm): 3 ô = 1/4 vạch (4 lần mới đủ 1 vạch), 4 ô = 1/3, 5 ô = 1/2, 6 ô = 3/4,
-// 7 ô = 1 vạch, mỗi ô thêm từ ô thứ 8 được 1/4 vạch.
+// Ăn ô linh phù: 3 ô = 1/4 vạch (4 lần mới đủ 1 vạch), 4 ô = 1/3, 5 ô = 1/2, 6 ô = 3/4, 7 ô = 1 vạch,
+// mỗi ô thêm từ ô thứ 8 được 1/4 vạch. Liên hoàn nhân thêm như các ô khác (+25% mỗi bậc), hệ Thủy được thêm 50%.
 const ENERGY_BY_SIZE = [0, 0, 0, 3, 4, 6, 9, 12];
 export function energyGain(n) { return n <= 7 ? ENERGY_BY_SIZE[n] : 12 + 3 * (n - 7); }
-// Số vạch linh khí viết gọn: 3 -> "¼", 18 -> "1½"
+// Số vạch linh khí viết gọn, làm tròn tới phân số gần nhất: 3 -> "¼", 18 -> "1½", 5 -> "⅓"
+const FRACS = [[0, ''], [1 / 4, '¼'], [1 / 3, '⅓'], [1 / 2, '½'], [2 / 3, '⅔'], [3 / 4, '¾'], [1, '']];
 export function energyText(points) {
-  const whole = Math.floor(points / ENERGY_SEG);
-  const frac = { 0: '', 3: '¼', 4: '⅓', 6: '½', 8: '⅔', 9: '¾' }[points % ENERGY_SEG];
-  if (frac === undefined) return String(Math.round((points / ENERGY_SEG) * 10) / 10).replace('.', ',');
-  return `${whole || !frac ? whole : ''}${frac}`;
+  const v = points / ENERGY_SEG;
+  let whole = Math.floor(v);
+  const [f, txt] = FRACS.reduce((b, x) => (Math.abs(v - whole - x[0]) < Math.abs(v - whole - b[0]) ? x : b));
+  if (f === 1) whole++;
+  return `${whole || !txt ? whole : ''}${txt}`;
 }
 export const skillBars = (sk) => Math.round(sk.cost / ENERGY_SEG);
 export const MAX_MORALE = 12; // hào khí, tích bằng ô hồ lô rượu
@@ -61,20 +63,20 @@ export function elementMult(att, def) {
 export const CLASSES = {
   hoa: {
     name: 'Hỏa Đao Khách', element: 'hoa', main: 'cl',
-    desc: 'Chơi Cường Lực. Công mạnh, máu khá. Ô kiếm chém thêm 10%.',
+    desc: 'Chơi Cường Lực. Công mạnh, máu khá. Ô kiếm chém thêm 10%, ăn hào khí được thêm 50%.',
     attr0: { cl: 10, nl: 5, tp: 5, tl: 10 },
     base: { hp: 70, atk: 9.5, def: 2.5 }, grow: { hp: 6, atk: 1, def: 0.4 },
     per: { cl: { atk: 0.45, def: 0.15 }, tp: { acc: 0.3, eva: 0.3, crit: 0.0002 }, tl: { hp: 3 } },
-    passive: { daoBonus: 0.10 },
+    passive: { daoBonus: 0.10, moraleBonus: 0.5 },
     skills: ['liet_hoa', 'thieu_thanh', 'hoa_long'],
   },
   thuy: {
     name: 'Thủy Y Sư', element: 'thuy', main: 'nl',
-    desc: 'Chơi Nội Lực. Máu trâu, giỏi hồi phục. Nhân sâm hồi thêm 30%.',
+    desc: 'Chơi Nội Lực. Máu trâu, giỏi hồi phục. Nhân sâm hồi thêm 30%, ăn linh khí được thêm 50%.',
     attr0: { cl: 5, nl: 10, tp: 5, tl: 12 },
     base: { hp: 77, atk: 7.4, def: 3.8 }, grow: { hp: 7, atk: 0.8, def: 0.55 },
     per: { nl: { atk: 0.36, def: 0.22 }, tp: { acc: 0.3, eva: 0.3, crit: 0.0002 }, tl: { hp: 4 } },
-    passive: { healBonus: 0.30 },
+    passive: { healBonus: 0.30, energyBonus: 0.5 },
     skills: ['hoi_xuan', 'thuy_thuan', 'bang_phong'],
   },
   loi: {

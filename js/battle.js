@@ -158,14 +158,14 @@ export class Battle {
         break;
       }
       case 'phu': {
-        const gain = energyGain(n); // theo số ô, liên hoàn không cộng thêm
+        const gain = Math.round(energyGain(n) * mult * (1 + (a.passive.energyBonus || 0))); // theo số ô, nhân liên hoàn và hệ Thủy
         const real = Math.min(a.maxEnergy - a.energy, gain);
         a.energy += real;
         fx.amount = real;
         break;
       }
       case 'trong': {
-        const real = Math.min(MAX_MORALE - a.morale, Math.round(n * mult));
+        const real = Math.min(MAX_MORALE - a.morale, Math.round(n * mult * (1 + (a.passive.moraleBonus || 0)))); // hệ Hỏa ăn được nhiều hơn
         a.morale += real;
         fx.amount = real;
         break;

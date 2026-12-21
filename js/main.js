@@ -1187,7 +1187,7 @@ function settings() {
     h('h3', {}, 'Khác'),
     h('button', { class: 'btn', onclick: () => home() }, 'Về màn hình chào'),
     h('button', { class: 'btn danger', onclick: startNew }, 'Xóa nhân vật, chơi lại'),
-    h('p', { class: 'muted small about' }, `${GAME_TITLE} v0.14.5. Game kiếm hiệp gốc, thế giới và nhân vật hư cấu. Nhân vật, đồ, ô cờ, bản đồ và cảnh vật vẽ bằng Google Flow (Gemini).`));
+    h('p', { class: 'muted small about' }, `${GAME_TITLE} v0.14.6. Game kiếm hiệp gốc, thế giới và nhân vật hư cấu. Nhân vật, đồ, ô cờ, bản đồ và cảnh vật vẽ bằng Google Flow (Gemini).`));
 }
 
 // ---------- Khởi động ----------
