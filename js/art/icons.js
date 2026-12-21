@@ -259,6 +259,10 @@ for (const [id, c] of Object.entries(CHARM_ICON)) {
 // Có tên ở đây thì dùng ảnh vẽ, không thì dùng SVG ở trên.
 const PAINTED = new Set([
   ...[1, 2, 3, 4, 5].flatMap((n) => [`dao${n}`, `kiem${n}`, `truong${n}`, `giap${n}`, `non${n}`, `giay${n}`]),
+  // trang bị theo dòng (bậc 3..10), vài hình bậc thấp, đồ bộ
+  ...['dao', 'kiem', 'truong', 'giap', 'non', 'giay', 'nhan', 'day'].flatMap((k) => [3, 4, 5, 6, 7, 8, 9, 10].map((t) => `tb_${k}_${t}`)),
+  'tb_nhan_0', 'tb_nhan_1', 'tb_nhan_2', 'tb_day_0', 'tb_day_1', 'tb_day_2', 'tb_truong_1', 'tb_giap_1', 'tb_giay_1', 'tb_kiem_1',
+  ...['ac_ma', 'huyen_vu', 'phong_anh', 'thai_cuc'].flatMap((b) => ['dao', 'kiem', 'truong', 'giap', 'non', 'giay', 'nhan', 'day'].map((k) => `bo_${b}_${k}`)),
   'nhan5', 'ngoc_boi5', 'mat_ht', 'mat_tb', 'mat_tt', 'mat_hn',
   ...Array.from({ length: 10 }, (_, i) => `da${i + 1}`),
   'bh_lam', 'bh_tim', 'bh_vang', 'bh_do', 'bh_bach', 'bh_ngu',

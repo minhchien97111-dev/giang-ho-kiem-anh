@@ -42,18 +42,22 @@ const rng = makeRng(Date.now() ^ Math.floor(Math.random() * 1e9));
 let S = null;
 const ELEM_ICON = { hoa: 'fire', thuy: 'water', loi: 'bolt' };
 // Hình đồ: vũ khí theo hệ (Hỏa đao, Lôi kiếm, Thủy trượng), 5 bậc theo thứ tự trong ITEMS
-const WEAPON_ART = { hoa: 'dao', loi: 'kiem', thuy: 'truong' };
 const ITEM_ICON = { thuoc: 'binh_thuoc', ruou: 'jar', tay_tuy: 'linh_dan' };
-// 11 bậc đồ dùng 5 hình vẽ (Flow): vũ khí, áo, nón, giày mỗi bậc một hình; nhẫn, dây chuyền có hình thường và hình bậc cao (từ lv60)
-const TIER_ART = { armor: 'giap', hat: 'non', shoes: 'giay' };
-const HIGH_ART = { ring: ['nhan', 'nhan5'], necklace: ['ngoc_boi', 'ngoc_boi5'] };
-function itemIcon(id) {
+// Hình trang bị (vẽ bằng Flow): mỗi bậc một dòng đồ có màu, hoạ tiết riêng (GEAR_SERIES: Sơ Nhập .. Càn Khôn),
+// đủ 8 loại (vũ khí theo hệ: đao, kiếm, trượng). Đồ bộ có hình riêng theo bộ (bo_<bộ>_<loại>).
+const WEAPON_ART = { hoa: 'dao', loi: 'kiem', thuy: 'truong' };
+const SLOT_ART = { armor: 'giap', hat: 'non', shoes: 'giay', ring: 'nhan', necklace: 'day' };
+const LOW_ART = { // ba bậc đầu dùng lại hình cũ; từ bậc 3 là tb_<loại>_<bậc>
+  dao: ['dao1', 'dao3', 'dao2'], kiem: ['kiem1', 'tb_kiem_1', 'kiem2'], truong: ['truong1', 'tb_truong_1', 'truong3'],
+  giap: ['giap1', 'tb_giap_1', 'giap3'], non: ['non1', 'non3', 'non4'], giay: ['giay1', 'tb_giay_1', 'giay4'],
+  nhan: ['tb_nhan_0', 'tb_nhan_1', 'tb_nhan_2'], day: ['tb_day_0', 'tb_day_1', 'tb_day_2'],
+};
+function itemIcon(id, set = null) {
   const it = ITEMS[id];
   if (it && isGear(id)) {
-    const a = 1 + Math.min(4, Math.floor(it.t / 2));
-    if (it.slot === 'weapon') return `${WEAPON_ART[S?.classId] || 'dao'}${a}`;
-    if (TIER_ART[it.slot]) return `${TIER_ART[it.slot]}${a}`;
-    return HIGH_ART[it.slot][a >= 4 ? 1 : 0];
+    const kind = it.slot === 'weapon' ? WEAPON_ART[S?.classId] || 'dao' : SLOT_ART[it.slot];
+    if (set && SETS[set]) return `bo_${set}_${kind}`;
+    return it.t < 3 ? LOW_ART[kind][it.t] : `tb_${kind}_${it.t}`;
   }
   return ITEM_ICON[id] || 'star';
 }
@@ -127,11 +131,11 @@ function elemTag(el) {
 // Nền ô: trang bị theo phẩm (r0 trắng, r1 xanh, r2 tím, r3 đỏ); vật phẩm khác theo màu riêng
 const icoClass = (id, q) => (isGear(id) ? `item-ico r${q || 0}` : `item-ico q${qualityOf(id)}`);
 // Ô vật phẩm có viền sét theo cấp cường hoá
-const itemIco = (id, plus = 0, size = 44, q = 0) => {
+const itemIco = (id, plus = 0, size = 44, q = 0, set = null) => {
   const g = glowTier(plus);
-  return h('div', { class: `${icoClass(id, q)} glow${g}` }, iconImg(itemIcon(id), size), g ? boltFrame(g) : null);
+  return h('div', { class: `${icoClass(id, q)} glow${g}` }, iconImg(itemIcon(id, set), size), g ? boltFrame(g) : null);
 };
-const gIco = (g, size = 44) => itemIco(g.id, g.plus, size, g.q);
+const gIco = (g, size = 44) => itemIco(g.id, g.plus, size, g.q, g.set);
 const gname = (g) => gearName(g, S.classId);
 const gstats = (g, plus = g.plus) => gearStats(g, S.classId, plus);
 const lineName = (raw) => STAT_NAMES[raw === 'main' ? CLASSES[S.classId].main : raw];
@@ -567,7 +571,7 @@ function rewardLines(r, ctx, tag = 'li') {
   if (r.xp) lines.push(h(tag, {}, icon('ngoc'), ` +${fmt(r.xp)} kinh nghiệm`));
   if (r.stones) lines.push(h(tag, { class: 'gold' }, icon(`da${r.stones.grade}`), ` +${r.stones.n} đá cấp ${r.stones.grade}`));
   for (const m of r.mats || []) lines.push(h(tag, { class: 'loot' }, icon(`mat_${m.k}`), ` +${m.n} ${matName(m.k, m.grade)}`));
-  if (r.gear) lines.push(h(tag, { class: `loot qn r${r.gear.q}` }, icon(itemIcon(r.gear.id)), ` +1 ${gname(r.gear)} (${RARITY[r.gear.q].name})`));
+  if (r.gear) lines.push(h(tag, { class: `loot qn r${r.gear.q}` }, icon(itemIcon(r.gear.id, r.gear.set)), ` +1 ${gname(r.gear)} (${RARITY[r.gear.q].name})`));
   if (ctx.kind === 'arena' && !r.win) lines.push(h(tag, {}, `Mất ${fmt(ctx.stake)} tiền cược`));
   if (r.levelUps) lines.push(h(tag, { class: 'gold big' }, icon('star'), ` Lên cấp ${S.level}!`));
   for (const id of r.newSkills) lines.push(h(tag, { class: 'gold' }, icon('phu'), ` Học được tuyệt chiêu: ${SKILLS[id].name}`));
