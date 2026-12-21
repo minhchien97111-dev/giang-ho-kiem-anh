@@ -170,21 +170,7 @@ const RAW = {
     ${rod('M30 22 L53 8', '#c87a3c', 4.4)}<path d="M17 14 L31 6 L38 18 L24 26 Z" fill="url(#a)" ${S}/>
     <path d="${star(12, 18, 8, 2.6, 4)}" fill="#ffe06a" stroke="#f08a1e" stroke-width="1.4"/><path d="${star(43, 24, 5, 1.6, 4)}" fill="#fff2a0"/>`,
   // Thông Thiên Tháp: tháp ba tầng mái cong, đỉnh nhọn, cửa sáng
-  tower: `<defs>${lg('w', ['#ffe9c0', '#e0a868', '#8a4a2a'], 1, 0.4)}${lg('r', ['#ff8a6a', '#d0302c', '#7a1020'])}${lg('g', GOLD)}</defs>
-    ${rod('M32 1 L32 9', '#ffcf4a', 2.6)}<circle cx="32" cy="2.5" r="2.6" fill="url(#g)" ${o(1.6)}/>
-    <path d="M24 22 H40 V31 H24 Z M21 38 H43 V47 H21 Z M18 53 H46 V62 H18 Z" fill="url(#w)" ${S}/>
-    <path d="M32 7 C27 13 20 17 12 18 C16 22 22 22 25 22 H39 C42 22 48 22 52 18 C44 17 37 13 32 7 Z" fill="url(#r)" ${S}/>
-    <path d="M32 26 C25 31 15 33 7 34 C11 38 18 38 21 38 H43 C46 38 53 38 57 34 C49 33 39 31 32 26 Z" fill="url(#r)" ${S}/>
-    <path d="M32 42 C24 47 12 49 3 50 C8 54 15 54 18 54 H46 C49 54 56 54 61 50 C52 49 40 47 32 42 Z" fill="url(#r)" ${S}/>
-    <path d="M28 62 V56 C28 53 36 53 36 56 V62 Z" fill="#ffd76a" ${o(2)}/><circle cx="32" cy="42.5" r="2.4" fill="#ffd76a" ${o(1.6)}/><circle cx="32" cy="26.5" r="2" fill="#ffd76a" ${o(1.4)}/>
-    ${shine('M16 33.5 C22 32.5 27 30.5 31 28', 2.2, 0.75)}${shine('M12 49.5 C20 48.5 26 46.5 31 44', 2.2, 0.75)}`,
   // Thành tựu: cúp vàng hai quai, chân đế đỏ, ngôi sao giữa thân
-  trophy: `<defs>${lg('g', GOLD, 1, 1)}${lg('b', ['#ff8a6a', '#c8202c', '#6a0c1c'])}</defs>
-    <path d="M17 12 C6 12 3 20 6 27 C9 33 16 35 21 35" fill="none" stroke="${INK}" stroke-width="8" stroke-linecap="round"/><path d="M17 12 C6 12 3 20 6 27 C9 33 16 35 21 35" fill="none" stroke="#ffcf4a" stroke-width="4" stroke-linecap="round"/>
-    <path d="M47 12 C58 12 61 20 58 27 C55 33 48 35 43 35" fill="none" stroke="${INK}" stroke-width="8" stroke-linecap="round"/><path d="M47 12 C58 12 61 20 58 27 C55 33 48 35 43 35" fill="none" stroke="#ffcf4a" stroke-width="4" stroke-linecap="round"/>
-    <path d="M14 5 H50 C50 26 44 38 32 40 C20 38 14 26 14 5 Z" fill="url(#g)" ${S}/>
-    <path d="M28 40 H36 V48 H28 Z" fill="url(#g)" ${o(2.4)}/><path d="M19 48 H45 L48 61 H16 Z" fill="url(#b)" ${S}/>
-    <path d="${star(32, 20, 9, 3.8, 5)}" fill="#fff6c0" stroke="#d98a18" stroke-width="1.6"/>${shine('M20 10 C20 19 22 26 26 31', 2.8, 0.85)}`,
   gear: `<defs>${rg('g', ['#ffffff', '#b4c4de', '#54648c'])}</defs>
     <path d="M${around(8, (a, i) => { const p = (d, r) => `${P(32 + Math.cos(a + d) * r)} ${P(32 + Math.sin(a + d) * r)}`; return `${i ? 'L' : ''}${p(-0.3, 22)} L${p(-0.2, 30)} L${p(0.2, 30)} L${p(0.3, 22)} `; })}Z" fill="url(#g)" ${S}/>
     <circle cx="32" cy="32" r="14" fill="#7c8cb4" ${o(2)}/><circle cx="32" cy="32" r="8" fill="#ffcf4a" ${o(2.6)}/>${shine('M15 25 A18 18 0 0 1 24 16', 2.6, 0.9)}`,
@@ -278,6 +264,8 @@ const PAINTED = new Set([
   'bh_lam', 'bh_tim', 'bh_vang', 'bh_do', 'bh_bach', 'bh_ngu',
   'bua_ho', 'nhan', 'ngoc_boi', 'tui_gam', 'vong_ngoc', 'gourd', 'jar', 'anvil', 'bag', 'scroll', 'flag', 'coin',
   'dao', 'khien', 'sam', 'tien', 'ngoc', 'phu', 'trong', 'swords', 'binh_thuoc',
+  // menu Tháp, Lôi đài, Thành tựu, Cài đặt; lực chiến, kim bài xếp hạng, linh đan, huy chương thành tựu
+  'thap', 'loi_dai', 'kim_bai', 'banh_rang', 'linh_dan', 'luc_chien', 'huy_vang', 'huy_bac', 'huy_dong',
 ]);
 export const isPainted = (name) => PAINTED.has(name);
 export function addPainted(...names) { for (const n of names) PAINTED.add(n); }

@@ -4,7 +4,7 @@
 import { ATLAS, BODY } from './atlas.js';
 import { WEAPON_AXIS } from './weapons.js';
 import { drawWeaponGlow, drawDivine, warmGlow, weaponColor, rainbowColor } from './glow.js';
-import { glowTier } from '../data.js';
+import { glowTier, MONS } from '../data.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const c01 = (v) => Math.max(0, Math.min(1, v));
@@ -14,7 +14,7 @@ const easeOut = (t) => 1 - (1 - t) ** 3;
 
 // ---------- Nạp ảnh ----------
 const VARIANTS = ['hoa', 'thuy', 'loi'];
-const FILES = ['hoa', 'loi', 'thuy', ...['linh', 'cung', 'pho', 'tuong', 'heo', 'ho', 'ran'].flatMap((n) => VARIANTS.map((e) => `${n}_${e}`))];
+const FILES = ['hoa', 'loi', 'thuy', ...['linh', 'cung', 'pho', 'tuong', 'heo', 'ho', 'ran'].flatMap((n) => VARIANTS.map((e) => `${n}_${e}`)), ...Object.keys(MONS).map((n) => `yeu/${n}`)];
 const sheets = new Map(); // tên tệp -> { lv: [gốc, 1/2, 1/4] }
 
 export function loadSprites({ timeout = 12000, onProgress = null } = {}) {
@@ -122,6 +122,7 @@ function partOf(file, name) {
   return b ? { s, ax: b[0], ay: b[1], w: b[2], h: b[3], x: b[4], y: b[5] } : null;
 }
 function figure(look, element) {
+  if (look && look.mon) return monFigure(look.mon);
   const beast = look && look.beast;
   const kind = beast || (look && look.kind) || 'soldier';
   const key = `${kind}|${element}`;
@@ -194,6 +195,144 @@ function drawBeast(g, F, state, t, p, phase) {
   g.scale(F.u, F.u);
   rigid(g, q, q.x + q.w / 2, q.y + q.h, 0, 0, 0, sx, sy);
   g.restore();
+}
+
+// ---------- Yêu thú một ảnh: co giãn, lao tới, giật lùi, chớp trắng khi trúng đòn ----------
+// Ảnh img/yeu/<tên>.webp đã cắt sát và quay mặt sang phải; gốc ở giữa mép dưới ảnh
+function monFigure(name) {
+  const key = `mon|${name}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const M = MONS[name];
+  const s = M && sheets.get(`yeu/${name}`);
+  if (!s) return null;
+  const img = s.lv[0];
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const F = {
+    mon: name, M, u: M.h / h, w: M.h * (w / h), h: M.h, fly: !!M.fly, wide: M.ar > 0.9,
+    P: { mon: { s, ax: 0, ay: 0, w, h, x: -w / 2, y: -h } },
+    seed: [...name].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 997, 7) / 997,
+  };
+  cache.set(key, F);
+  return F;
+}
+// Bản tô một màu của ảnh (trắng: chớp khi trúng đòn; tối: nằm gục), tạo một lần
+function tinted(F, color) {
+  const k = `tint_${color}`;
+  if (!F[k]) {
+    const src = F.P.mon.s.lv[0];
+    const c = document.createElement('canvas');
+    c.width = F.P.mon.w;
+    c.height = F.P.mon.h;
+    const q = c.getContext('2d');
+    q.drawImage(src, 0, 0);
+    q.globalCompositeOperation = 'source-in';
+    q.fillStyle = color;
+    q.fillRect(0, 0, c.width, c.height);
+    F[k] = c;
+  }
+  return F[k];
+}
+// Điểm thấp nhất (đơn vị ảnh) của cả hình khi xoay rot quanh gốc: để nằm gục mà không lún xuống đất
+function monLowest(F, rot) {
+  const q = F.P.mon;
+  if (q.low && q.low[0] === rot) return q.low[1];
+  let m = 0;
+  try {
+    const c = document.createElement('canvas');
+    c.width = q.w;
+    c.height = q.h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(q.s.lv[0], 0, 0);
+    const d = g.getImageData(0, 0, q.w, q.h).data;
+    const sn = Math.sin(rot);
+    const cs = Math.cos(rot);
+    m = -1e9;
+    for (let y = 0; y < q.h; y += 2) for (let x = 0; x < q.w; x += 2) if (d[(y * q.w + x) * 4 + 3] > 120) m = Math.max(m, (q.x + x) * sn + (q.y + y) * cs);
+  } catch { m = 0; }
+  q.low = [rot, m];
+  return m;
+}
+function drawMon(g, F, state, t, p, phase) {
+  const q = F.P.mon;
+  let x = 0;
+  let y = 0;
+  let sx = 1;
+  let sy = 1;
+  let rot = 0;
+  let flash = 0;
+  const b = Math.sin(t * 2.4 + F.seed * 6);
+  // bay lơ lửng: nhấp nhô trên đất
+  const hover = F.fly ? -7 - Math.sin(t * 2.1 + F.seed * 6) * 3 : 0;
+  if (state === 'walk') {
+    const s = Math.sin(phase);
+    if (F.fly) { y = Math.sin(phase * 0.5) * 2; rot = Math.cos(phase * 0.5) * 0.05; } else {
+      y = -Math.abs(s) * (F.wide ? 3.2 : 2.4);
+      rot = Math.cos(phase) * (F.wide ? 0.055 : 0.045);
+      sx = 1 + Math.cos(phase * 2) * 0.025;
+      sy = 2 - sx;
+    }
+  } else if (state === 'attack') {
+    if (p < 0.4) { const e = ease(p / 0.3); sy = 1 - 0.11 * e; sx = 1 + 0.07 * e; x = -7 * e; rot = -0.07 * e; } else if (p < 0.8) {
+      const e = easeOut(c01((p - 0.4) / 0.14));
+      const back = ease(c01((p - 0.66) / 0.14));
+      x = lerp(-7, 12, e) - back * 6; y = -6 * Math.sin(c01((p - 0.4) / 0.4) * Math.PI); sx = lerp(0.92, 1.06, e); sy = lerp(1.07, 0.98, e); rot = lerp(-0.1, 0.07, e);
+    } else { const e = (p - 0.8) / 0.2; sy = 1 - 0.06 * Math.cos(e * Math.PI * 1.5) * (1 - e); sx = 2 - sy; x = 6 * (1 - e); }
+  } else if (state === 'cast') {
+    x = Math.sin(t * 46) * 0.8; sy = 1 + Math.sin(t * 9) * 0.03; sx = 1.02; rot = -0.05; flash = 0.12 + 0.08 * Math.sin(t * 14);
+  } else if (state === 'hit') {
+    if (p < 0.75) {
+      const e = easeOut(c01(p / 0.16)) * (1 - ease(c01((p - 0.5) / 0.25)));
+      x = -9 * e + Math.sin(p * 60) * 1.4 * (1 - p); rot = -0.12 * e; sy = 1 + 0.04 * e; sx = 1 - 0.05 * e; flash = 0.8 * (1 - c01(p / 0.3));
+    } else { const e = (p - 0.75) / 0.25; sy = 1 - 0.06 * Math.cos(e * Math.PI * 1.5) * (1 - e); sx = 2 - sy; }
+  } else if (state === 'cheer') {
+    const j = Math.abs(Math.sin(t * 5.2)); y = -j * 6; sy = 0.95 + j * 0.08; sx = 2 - sy;
+  } else if (state !== 'down') { sy = 1 + b * 0.02; sx = 1 - b * 0.012; }
+  g.save();
+  if (state === 'down') {
+    // thân cao ngã ngửa ra sau; thân ngang, rắn, vật bay thì gục bẹp xuống đất
+    const tall = !F.wide && !F.fly;
+    g.scale(F.u, F.u);
+    if (tall) {
+      const r = -1.42;
+      g.translate(q.h * 0.42, -monLowest(F, r) + 2);
+      g.rotate(r + b * 0.004);
+      g.scale(1 + b * 0.01, 1);
+    } else {
+      g.translate(0, 2);
+      g.rotate(-0.05);
+      g.scale(1.1, 0.6 + b * 0.012);
+    }
+    g.drawImage(pick(q, 1)[0], q.x, q.y, q.w, q.h);
+    g.globalAlpha = 0.32;
+    g.drawImage(tinted(F, '#1a1426'), q.x, q.y, q.w, q.h);
+    g.restore();
+    return;
+  }
+  g.translate(x, y + hover + 1);
+  g.rotate(rot);
+  g.scale(F.u * sx, F.u * sy);
+  const [img] = pick(q, Math.max(sx, sy));
+  g.drawImage(img, q.x, q.y, q.w, q.h);
+  if (flash > 0) {
+    g.globalAlpha = Math.min(1, flash);
+    g.drawImage(tinted(F, '#ffffff'), q.x, q.y, q.w, q.h);
+  }
+  g.restore();
+}
+// Khung bao theo đơn vị nhân vật: mặt lấy từ MONS.face, cả người lấy cỡ ảnh
+function monBox(F, crop) {
+  const [fx, fy, fs] = F.M.face;
+  const top = -F.h + (F.fly ? -10 : 0);
+  const cx = (fx - 0.5) * F.w;
+  const cy = top + fy * F.h;
+  const S = fs * F.h;
+  const r = (v) => Math.round(v);
+  if (crop === 'face') return [r(cx - S / 2), r(cy - S / 2), r(cx + S / 2), r(cy + S / 2)];
+  if (crop === 'head') return [r(cx - S * 0.6), r(cy - S * 0.6), r(cx + S * 0.6), r(cy + S * 0.6)];
+  if (crop === 'bust') return [r(cx - S), r(cy - S * 0.8), r(cx + S), r(cy + S * 1.2)];
+  return [r(-F.w / 2 - 14), r(top - 8), r(F.w / 2 + 16), 6];
 }
 
 // ---------- Chủ tướng: đổi dáng vẽ sẵn ----------
@@ -417,7 +556,8 @@ export function drawSprite(g, look, element, o = {}) {
     if (!(F.warm ||= {})[GLOW.tier]) { F.warm[GLOW.tier] = true; warmGlow(Object.values(F.P), GLOW.tier); }
     if (GLOW.tier >= 8) drawDivine(g, t, false);
   }
-  if (F.beast) drawBeast(g, F, state, t, p, phase);
+  if (F.mon) drawMon(g, F, state, t, p, phase);
+  else if (F.beast) drawBeast(g, F, state, t, p, phase);
   else if (F.lord) drawLord(g, F, state, t, p, phase, TRAIL[element] || '#ffffff');
   else drawWhole(g, F, state, t, p, phase, GLOW ? { tier: GLOW.tier, color: weaponColor(GLOW.tier) } : { tier: 0, color: TRAIL[element] || '#ffffff' });
   if (GLOW && GLOW.tier >= 8) drawDivine(g, t, true);
@@ -444,9 +584,11 @@ function wholeBox(kind, crop) {
   return [-60, -100, 82, 8];
 }
 // Khoảng cách đứng khi chém giáp lá cà, theo bề ngang người ra đòn: đao vẽ nguyên dáng vươn xa hơn nên đứng xa hơn
-export const strikeGap = (look, element) => { const F = look && figure(look, element); return F && F.lord ? 2.4 : F && F.whole ? 3.1 : 1.6; };
+export const strikeGap = (look, element) => { const F = look && figure(look, element); return F && F.lord ? 2.4 : F && F.whole ? 3.1 : F && F.mon && !F.wide ? 2 : 1.6; };
 export function spriteBox(look, element, crop) {
-  if (!figure(look, element)) return null;
+  const F = figure(look, element);
+  if (!F) return null;
+  if (F.mon) return monBox(F, crop);
   const k = look.beast || look.kind;
   if (WHOLE[k]) return wholeBox(k, crop);
   if (crop === 'head') return CROPS[k];

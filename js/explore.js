@@ -7,7 +7,7 @@ import { iconImg } from './art/icons.js';
 import { drawProp2, drawPropRow, drawPlatform2, preloadProps, platParts } from './art/props.js';
 import { loadImg, imgReady, bgSrc, soilOf, topColor, edgeColor, drawPanorama, drawSoil, skyFade, preloadTheme } from './art/backdrops.js';
 import { INK, alpha, roundRectPath, makeCanvas, clamp } from './art/draw.js';
-import { territoryRoster, TERRITORIES, LORE, ELEMENTS, ITEMS, itemName, xpToNext, CHAMP_CHANCE } from './data.js';
+import { territoryRoster, TERRITORIES, LORE, ELEMENTS, ITEMS, itemName, xpToNext, CHAMP_CHANCE, MONS, lookSize, wideLook } from './data.js';
 import { mapState, isConquered, isTerritoryUnlocked, openChest, totalStones } from './state.js';
 import { MAP_IMG, WORLD_NODES } from './art/worldmap.js';
 import { h, modal, toast, sleep, fmt } from './ui.js';
@@ -178,7 +178,9 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
   hero.surf = surfAt(hero.x, hero.y);
   const monsters = session.monsters;
   const npcs = session.npcs;
-  const halfOf = (m) => (m.enemy.look.beast ? (m.enemy.look.beast === 'tiger' ? 24 : 20) : 11);
+  const halfOf = (m) => (m.enemy.look.mon ? Math.max(11, Math.min(26, lookSize(m.enemy.look)[1] * 0.32)) : m.enemy.look.beast ? (m.enemy.look.beast === 'tiger' ? 24 : 20) : 11);
+  // chiều cao tới chỗ đặt tên (yêu thú bay thì cao thêm)
+  const tagH = (m) => { const k = m.enemy.look.mon && MONS[m.enemy.look.mon]; return k ? k.h + (k.fly ? 20 : 12) : m.enemy.look.beast ? 62 : m.rank === 'boss' ? 90 : 74; };
 
   // ---------- Điều khiển ----------
   const input = { left: false, right: false };
@@ -549,7 +551,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
       return;
     }
     if (locked) return;
-    const beast = !!m.enemy.look.beast;
+    const beast = wideLook(m.enemy.look);
     const sameLevel = hero.ground && Math.abs(hero.y - m.y) < 4;
     const dist = Math.abs(hero.x - m.x);
     let lo = m.minX;
@@ -623,7 +625,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     if (hit(sign.x, sign.y, 22, 52)) pending = sign;
     for (const m of monsters) {
       if (!m.alive) continue;
-      if (hit(m.x, m.y, halfOf(m) + 8, m.enemy.look.beast ? 44 : 70)) {
+      if (hit(m.x, m.y, halfOf(m) + 8, m.enemy.look.mon ? lookSize(m.enemy.look)[0] : m.enemy.look.beast ? 44 : 70)) {
         pending = null;
         tx = m.x + (hero.x < m.x ? -1 : 1) * (halfOf(m) + HALF + 10); ty = m.y - 4;
       }
@@ -1002,7 +1004,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
       const onSurf = a === actors[actors.length - 1] && !hero.ground ? null : a.y;
       ctx.save();
       ctx.translate(a.x, a.y);
-      if (onSurf != null) shadow(0, 0, a.m && a.m.enemy.look.beast ? 25 : a.m && a.m.rank === 'boss' ? 20 : 14);
+      if (onSurf != null) shadow(0, 0, a.m && a.m.enemy.look.mon ? Math.max(12, Math.min(26, lookSize(a.m.enemy.look)[1] * 0.32)) : a.m && a.m.enemy.look.beast ? 25 : a.m && a.m.rank === 'boss' ? 20 : 14);
       if (a === actors.find((q) => q.z === 2) && hero.land > 0) ctx.scale(1 + hero.land, 1 - hero.land);
       a.d();
       ctx.restore();
@@ -1021,7 +1023,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     const conq = isConquered(S, tIndex);
     for (const m of monsters) {
       if (!m.alive || !vis(m.x)) continue;
-      const top = m.y - (m.enemy.look.beast ? 62 : m.rank === 'boss' ? 90 : 74) * (m.champ ? 1.15 : 1);
+      const top = m.y - tagH(m) * (m.champ ? 1.15 : 1);
       if (m.alert && now - m.alert < 900) {
         const b = Math.sin((now - m.alert) / 70) * 2;
         ctx.save();
@@ -1065,7 +1067,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
       const it = actTarget.it;
       const foe = it.kind === 'monster' || it.kind === 'duel';
       // quân địch: dấu nằm trên tên và cấp của nó
-      const ftop = foe ? it.y - (it.ref.enemy.look.beast ? 62 : it.ref.rank === 'boss' ? 90 : 74) - 30 : 0;
+      const ftop = foe ? it.y - tagH(it.ref) - 30 : 0;
       const yy = (foe ? ftop : it.y - (it.kind === 'sign' ? 60 : 96)) + Math.sin(T * 6) * 2;
       ctx.beginPath();
       ctx.arc(it.x, yy, 7, 0, Math.PI * 2);

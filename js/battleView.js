@@ -2,7 +2,7 @@
 import { Battle } from './battle.js';
 import { isAdjacent } from './board.js';
 import { h, sleep as rawSleep, modal, toast } from './ui.js';
-import { SKILLS, ITEMS, ELEMENTS, ROWS, COLS, CLASSES, SKILL_UNLOCK_LEVELS, MAX_ENERGY, MAX_MORALE, ENERGY_SEG, ENERGY_BARS, energyText, skillBars, elementMult, glowTier } from './data.js';
+import { SKILLS, ITEMS, ELEMENTS, ROWS, COLS, CLASSES, SKILL_UNLOCK_LEVELS, MAX_ENERGY, MAX_MORALE, ENERGY_SEG, ENERGY_BARS, energyText, skillBars, elementMult, glowTier, MONS, lookSize, wideLook } from './data.js';
 import { weaponColor } from './art/glow.js';
 import { haptic, onViewChange } from './tg.js';
 import { THEMES } from './level.js';
@@ -44,6 +44,10 @@ const SAY = {
   boar: ['Ụt… ụt…!', 'Khịt! Khịt!'],
   tiger: ['Grừ… grừ…!', 'Gàoooo!'],
   snake: ['Khè…!', 'Xì… xì…!'],
+  ape: ['Khẹc khẹc!', 'Gràoo!'],
+  ghost: ['Hu… hu… hu…', 'Lạnh lắm… ở lại với ta…', 'Hì hì hì…'],
+  demon: ['Khà khà khà! Phàm nhân!', 'Máu… thêm máu…!', 'Quỳ xuống!'],
+  tree: ['Kẽo… kẹt…', 'Kẻ nào phá rừng của ta?'],
 };
 
 const LAND_RATIO = 1.15; // rộng hơn cao 15% thì dùng bố cục ngang
@@ -133,7 +137,8 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   // ---- Cảnh chiến trường: nền phủ toàn màn hình, hai bên đứng hai phía bàn cờ ----
   const heroLook = { kind: `hero_${S.classId}`, look: S.look };
   const eLook = enemy.look || { kind: 'soldier' };
-  const eScale = (eLook.beast ? 1.4 : 1) * (enemy.boss ? 1.08 : 1);
+  const eMon = eLook.mon && MONS[eLook.mon];
+  const eScale = (eLook.beast ? 1.4 : eMon ? Math.max(1, Math.min(1.35, 66 / eMon.h)) : 1) * (enemy.boss ? 1.08 : 1);
   const wPlus = S.equip.weapon?.plus || 0;
   const wTier = glowTier(wPlus); // vũ khí đã cường hoá: vệt chém, tia đánh theo màu sáng của vũ khí
   const pA = createActor(heroLook, battle.p.element, { unit: 2, facing: 1, enh: wPlus });
@@ -147,7 +152,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   const plateOf = (who) => (who === 'p' ? pPlate : ePlate);
   const elemOf = (who) => battle.fighter(who).element;
   // cung và trượng đánh xa, còn lại lao vào cận chiến
-  const reachOf = { p: { hoa: 'melee', thuy: 'magic', loi: 'melee' }[S.classId], e: eLook.kind === 'archer' ? 'arrow' : 'melee' };
+  const reachOf = { p: { hoa: 'melee', thuy: 'magic', loi: 'melee' }[S.classId], e: eLook.kind === 'archer' ? 'arrow' : eMon && eMon.magic ? 'magic' : 'melee' };
   const foot = { p: { x: 0, y: 0, h: 100 }, e: { x: 0, y: 0, h: 100 } }; // chỗ đứng & chiều cao từng bên (px)
   const pPlate = plate(battle.p, 'player', heroLook, false, false);
   const ePlate = plate(battle.e, 'enemy', eLook, enemy.boss, live);
@@ -204,14 +209,17 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     const A = animOf(who);
     const el = actorOf(who);
     const beast = who === 'e' && eLook.beast;
+    const mon = who === 'e' && eMon;
     let u = (figH / 60) * (who === 'e' ? eScale : 1);
+    const [mh, mw] = mon ? lookSize(eLook) : [0, 0];
     if (beast) u = Math.min(u, maxW / 86);
+    if (mon) u = Math.min(u, maxW / (mw + 22));
     A.resize(u);
     place(el, { left: x - A.originX, top: y - A.originY });
     el.style.setProperty('--fx', px(A.originX));
     el.style.setProperty('--fy', px(A.originY));
-    el.style.setProperty('--fw', px(u * (beast ? 62 : 42)));
-    foot[who] = { x, y, h: beast ? u * 44 : u * 62, w: u * (beast ? 34 : 16) };
+    el.style.setProperty('--fw', px(u * (beast ? 62 : mon ? Math.max(36, Math.min(70, mw * 0.75)) : 42)));
+    foot[who] = mon ? { x, y, h: u * (mh * 0.9 + (eMon.fly ? 8 : 0)), w: u * Math.max(14, mw * 0.4) } : { x, y, h: beast ? u * 44 : u * 62, w: u * (beast ? 34 : 16) };
   }
 
   let lastLayout = '';
@@ -257,7 +265,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
       groundY = bottom - 44; // chừa chỗ cho hai nút ở góc dưới
       const figH = clamp(Math.min((bottom - top) * 0.48, sideW * 0.74), 70, 300);
       stand('p', leftX + sideW * 0.56, groundY, figH, sideW * 0.8);
-      stand('e', rightX - sideW * (eLook.beast ? 0.5 : 0.54), groundY, figH, sideW * 1.02);
+      stand('e', rightX - sideW * (wideLook(eLook) ? 0.5 : 0.54), groundY, figH, sideW * 1.02);
       sides = [Math.max(0.06, (bx * 0.35) / W), Math.min(0.94, 1 - (bx * 0.35) / W)];
     } else {
       // Dọc: thanh trên, cảnh với hai bên, dòng lượt, bàn cờ, hàng chiêu
@@ -481,7 +489,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     const topOf = (w) => foot[w].y - foot[w].h * (w === 'e' && eLook.beast ? 1.24 : 1.12);
     const plateEnd = wrap.querySelector('.plate.enemy').getBoundingClientRect().bottom - wrap.getBoundingClientRect().top;
     const above = !port || (greet && topOf(who) - plateEnd > 62); // đủ chỗ cho bong bóng hai dòng
-    const el = h('div', { class: `bubble ${above ? 'up' : who === 'p' ? 'left' : 'right'}` }, pickOne(who === 'e' && eLook.beast ? SAY[eLook.beast] || SAY.tiger : lines));
+    const el = h('div', { class: `bubble ${above ? 'up' : who === 'p' ? 'left' : 'right'}` }, pickOne(who === 'e' && (eLook.beast || eMon) ? SAY[eLook.beast || eMon.say] || SAY.tiger : lines));
     fxLayer.append(el);
     const half = el.offsetWidth / 2 + 8;
     el.style.left = `${above ? Math.max(half, Math.min(wrap.clientWidth - half, me.x)) : me.x + dir * me.w * 1.3}px`;
@@ -499,7 +507,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     if (reach !== 'melee') {
       // nhân vật bằng ảnh: phép rời đầu trượng đâm thẳng ra trước, tên rời dây cung ngang vai; kiểu vẽ cũ giơ trượng lên cao
       const img = hasSprite(who === 'p' ? heroLook : eLook, elemOf(who));
-      const at = reach === 'arrow' ? (img ? [0.63, 1.95] : [0.48, 1.6]) : img ? [0.59, 4.2] : [0.95, 1.6];
+      const at = reach === 'arrow' ? (img ? [0.63, 1.95] : [0.48, 1.6]) : who === 'e' && eMon ? [0.6, 0.6] : img ? [0.59, 4.2] : [0.95, 1.6];
       const from = bodyAt(who, at[0]);
       from.x += (who === 'p' ? 1 : -1) * foot[who].w * at[1];
       later(IMPACT - 190, () => fx.shot(from, bodyAt(tgt, 0.5), color, { arrow: reach === 'arrow', life: 0.19, size: reach === 'arrow' ? 12 : 14 }));

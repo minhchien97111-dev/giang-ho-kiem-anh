@@ -2,6 +2,7 @@
 import { drawPerson } from './people.js';
 import { drawBeast } from './beasts.js';
 import { drawSprite } from './sprites.js';
+import { lookSize } from '../data.js';
 
 export { SKINS, HAIRS, ELEMENT_CLOTH, PEOPLE, personColors, drawPerson } from './people.js';
 export { BEAST_KINDS, drawBeast } from './beasts.js';
@@ -15,6 +16,7 @@ export function drawFigure(ctx, look, element, o = {}) {
 }
 // Khung bao gần đúng (để căn giữa ảnh chân dung): [trái, trên, phải, dưới]
 export function figureBounds(look) {
+  if (look && look.mon) { const [hh, w] = lookSize(look); return [-Math.round(w / 2), -hh, Math.round(w / 2), 2]; }
   if (look && look.beast) return look.beast === 'tiger' ? [-38, -44, 42, 2] : look.beast === 'boar' ? [-30, -44, 40, 2] : [-34, -50, 36, 2];
   const k = look && look.kind;
   if (k === 'lord') return [-20, -84, 24, 2];

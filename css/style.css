@@ -752,11 +752,11 @@ body:has(.explore):has(.update-pill) .ex-hint { top: calc(var(--safe-top) + 274p
 .ach-tabs .tab { position: relative; padding: 8px 0; font-size: 12px; white-space: nowrap; border-radius: 12px; }
 .ach-tabs .tab-badge { position: absolute; right: -2px; top: -6px; margin: 0; min-width: 16px; line-height: 15px; font-size: 10px; padding: 0 4px; }
 .ach-list { display: grid; gap: 8px; }
-.ach { display: grid; grid-template-columns: 40px 1fr auto; gap: 10px; align-items: center; padding: 9px 11px; border-radius: var(--r); border: 1.5px solid #6a5a9a; background: linear-gradient(180deg, #2e2870, #1c174c); box-shadow: 0 0 0 1.5px var(--edge); }
+.ach { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: center; padding: 9px 11px; border-radius: var(--r); border: 1.5px solid #6a5a9a; background: linear-gradient(180deg, #2e2870, #1c174c); box-shadow: 0 0 0 1.5px var(--edge); }
 .ach.ok { border-color: #ffd873; background: linear-gradient(180deg, #6a3c1a, #3a1e10); box-shadow: 0 0 0 1.5px var(--edge), 0 0 12px rgba(255, 200, 90, .35); }
 .ach.got { opacity: .62; border-color: #4a6a5a; background: linear-gradient(180deg, #23304a, #161c34); box-shadow: 0 0 0 1.5px var(--edge); }
 .ach-ico { display: grid; place-items: center; }
-.ach-ico .dim { filter: grayscale(1) brightness(.75); }
+.ach-ico img.ic.dim { filter: grayscale(.85) brightness(.9); opacity: .7; }
 .ach-info { display: grid; gap: 3px; min-width: 0; }
 .ach-info b { font-size: 14px; color: var(--gold2); }
 .ach-info small { font-size: 12px; color: #d8d0f0; }

@@ -42,7 +42,7 @@ let S = null;
 const ELEM_ICON = { hoa: 'fire', thuy: 'water', loi: 'bolt' };
 // Hình đồ: vũ khí theo hệ (Hỏa đao, Lôi kiếm, Thủy trượng), 5 bậc theo thứ tự trong ITEMS
 const WEAPON_ART = { hoa: 'dao', loi: 'kiem', thuy: 'truong' };
-const ITEM_ICON = { thuoc: 'binh_thuoc', ruou: 'jar', tay_tuy: 'gourd' };
+const ITEM_ICON = { thuoc: 'binh_thuoc', ruou: 'jar', tay_tuy: 'linh_dan' };
 // 11 bậc đồ dùng 5 hình vẽ (Flow): vũ khí, áo, nón, giày mỗi bậc một hình; nhẫn, dây chuyền có hình thường và hình bậc cao (từ lv60)
 const TIER_ART = { armor: 'giap', hat: 'non', shoes: 'giay' };
 const HIGH_ART = { ring: ['nhan', 'nhan5'], necklace: ['ngoc_boi', 'ngoc_boi5'] };
@@ -101,7 +101,7 @@ const powerCls = (p, need) => (p >= need ? 'ok' : p >= need * 0.85 ? 'warn' : 'd
 function powerLine(need) {
   const p = heroPower(S);
   return h('div', { class: `power-line ${powerCls(p, need)}` },
-    iconImg('swords', 16), h('span', {}, 'Lực chiến '), h('b', {}, fmt(p)),
+    iconImg('luc_chien', 16), h('span', {}, 'Lực chiến '), h('b', {}, fmt(p)),
     h('small', {}, ` / đề nghị ${fmt(need)}`));
 }
 const powerHTML = (need) => {
@@ -402,10 +402,10 @@ function goExplore(i, fresh = false) {
       { label: 'Nhân vật', icon: 'bag', tint: '#2a7ad8', badge: pointsLeft(S) > 0, go: () => character() },
       { label: 'Lò rèn', icon: 'anvil', tint: '#d87a1e', go: () => enhanceScreen() },
       { label: 'Chợ', icon: 'coin', tint: '#1f9a6a', go: () => shop() },
-      { label: 'Lôi đài', icon: 'swords', tint: '#8a4ae0', go: () => arena() },
-      { label: 'Tháp', icon: 'tower', tint: '#c0503a', go: () => towerScreen() },
-      { label: 'Thành tựu', icon: 'trophy', tint: '#c88a12', badge: achClaimable(S) > 0, go: () => achScreen() },
-      { label: 'Cài đặt', icon: 'gear', tint: '#6a6ea8', go: () => settings() },
+      { label: 'Lôi đài', icon: 'loi_dai', tint: '#8a4ae0', go: () => arena() },
+      { label: 'Tháp', icon: 'thap', tint: '#c0503a', go: () => towerScreen() },
+      { label: 'Thành tựu', icon: 'huy_vang', tint: '#c88a12', badge: achClaimable(S) > 0, go: () => achScreen() },
+      { label: 'Cài đặt', icon: 'banh_rang', tint: '#6a6ea8', go: () => settings() },
     ],
     // Lực chiến đề nghị khi gặp phó tướng, chủ tướng, quái tinh anh
     powerNote: (m) => powerHTML(needPower(m.enemy.level, RANK_NEED[m.champ ? 'champ' : m.rank] || 0.9)),
@@ -462,8 +462,8 @@ function rewardLines(r, ctx, tag = 'li') {
   for (const id of r.newSkills) lines.push(h(tag, { class: 'gold' }, icon('phu'), ` Học được tuyệt chiêu: ${SKILLS[id].name}`));
   if (r.newTitle) lines.push(h(tag, { class: 'gold' }, icon('flag'), ` Danh hiệu mới: ${r.newTitle}`));
   if (r.gateOpened) lines.push(h(tag, { class: 'gold' }, icon('swords'), ' Cổng trại đã mở!'));
-  if (r.floor) lines.unshift(h(tag, { class: 'gold big' }, icon('tower'), ` Vượt tầng ${r.floor}!`));
-  if (r.rankTo) lines.unshift(h(tag, { class: 'gold big' }, icon('trophy'), ` Lên hạng ${r.rankTo}!${r.ladderCoins ? ` (thưởng ${fmt(r.ladderCoins)} tiền)` : ''}`));
+  if (r.floor) lines.unshift(h(tag, { class: 'gold big' }, icon('thap'), ` Vượt tầng ${r.floor}!`));
+  if (r.rankTo) lines.unshift(h(tag, { class: 'gold big' }, icon('kim_bai'), ` Lên hạng ${r.rankTo}!${r.ladderCoins ? ` (thưởng ${fmt(r.ladderCoins)} tiền)` : ''}`));
   return lines;
 }
 
@@ -567,7 +567,7 @@ function ladderPanel() {
       h('span', { class: 'lad-rank' }, String(r)),
       h('span', { class: `lad-face stage-sprite e-${e.element}` }, portrait(e.look, e.element, 44, { facing: -1, crop: 'face' })),
       h('span', { class: 'lad-info' }, h('b', {}, e.name), h('small', {}, `Cấp ${e.level} · ${ELEMENTS[e.element].name}`)),
-      h('span', { class: `lad-pow ${powerCls(heroPower(S), need)}` }, iconImg('swords', 13), ` ${fmt(need)}`));
+      h('span', { class: `lad-pow ${powerCls(heroPower(S), need)}` }, iconImg('luc_chien', 13), ` ${fmt(need)}`));
   });
   return h('div', { class: 'ladder' },
     h('div', { class: 'lad-head' },
@@ -636,6 +636,12 @@ function towerFight(n) {
 
 // ---------- Thành tựu ----------
 let achGroup = 'fight';
+// Huy chương theo độ khó trong nhóm: phần thưởng nhỏ đồng, vừa bạc, lớn vàng
+function achMedal(a) {
+  const list = ACHIEVEMENTS.filter((x) => x.group === a.group).map((x) => x.reward.coins).sort((x, y) => x - y);
+  const i = list.indexOf(a.reward.coins) / Math.max(1, list.length - 1);
+  return i < 0.34 ? 'huy_dong' : i < 0.67 ? 'huy_bac' : 'huy_vang';
+}
 function achScreen() {
   checkAchievements(S);
   const list = ACHIEVEMENTS.filter((a) => a.group === achGroup).map((a) => achProgress(S, a));
@@ -644,7 +650,7 @@ function achScreen() {
   const count = (g) => ACHIEVEMENTS.filter((a) => a.group === g && S.ach.done.includes(a.id) && !S.ach.got.includes(a.id)).length;
   const done = S.ach.done.length;
   const rows = list.map(({ a, v, done: ok, got }) => h('div', { class: `ach ${ok ? 'ok' : ''} ${got ? 'got' : ''}` },
-    h('span', { class: 'ach-ico' }, iconImg(got ? 'trophy' : ok ? 'star' : 'trophy', 30, `ic ${ok ? '' : 'dim'}`)),
+    h('span', { class: 'ach-ico' }, iconImg(achMedal(a), 42, `ic ${ok || got ? '' : 'dim'}`)),
     h('div', { class: 'ach-info' },
       h('b', {}, a.name),
       h('small', {}, a.desc),
@@ -688,7 +694,7 @@ function practice(f) {
   setBack(() => leave && leave());
   startBattle(app, {
     S: me, playerSpec: { ...playerSpec(me), skills: CLASSES[me.classId].skills, energy: MAX_ENERGY }, enemy, rng,
-    ctx: { kind: 'practice', title: `Sân tập · ${f.name}`, theme: f.look.beast ? 'truc' : 'thanh', mood: f.rank === 'boss' ? 'dusk' : 'day' },
+    ctx: { kind: 'practice', title: `Sân tập · ${f.name}`, theme: f.look.beast || f.look.mon ? 'truc' : 'thanh', mood: f.rank === 'boss' ? 'dusk' : 'day' },
     mode: battleMode(enemy, { kind: 'practice' }),
     setLeave: (fn) => { leave = fn; },
     onEnd: async (battle) => {
@@ -1051,7 +1057,7 @@ function character(keep = false) {
   const bar = (cls, ico, text, p) => h('div', { class: `cv-bar ${cls}` }, iconImg(ico, 16), h('div', { class: 'cv-track' }, h('i', { style: `width:${p}%` }), h('span', {}, text)));
   const left = h('div', { class: 'cv-panel cv-hero' },
     h('div', { class: 'cv-name' }, elemTag(c.element), h('b', {}, S.name), h('span', { class: 'cv-lv' }, `Cấp ${S.level}`)),
-    h('div', { class: 'cv-power' }, iconImg('swords', 18), h('span', {}, 'Lực chiến'), h('b', {}, fmt(heroPower(S)))),
+    h('div', { class: 'cv-power' }, iconImg('luc_chien', 18), h('span', {}, 'Lực chiến'), h('b', {}, fmt(heroPower(S)))),
     h('div', { class: 'cv-doll' },
       h('div', { class: 'cv-col' }, LEFT_SLOTS.map(slotCell)),
       h('div', { class: `cv-figure e-${c.element}` }, createActor(heroLook(), c.element, { size: 158, state: 'idle', enh: weaponPlus() }).el),

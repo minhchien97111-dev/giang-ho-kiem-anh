@@ -459,9 +459,52 @@ export const TERRITORIES = [
   },
 ];
 
+// Yêu thú vẽ một ảnh (img/yeu/<tên>.webp, mặt quay phải), cử động bằng code. look: { mon: tên }.
+// h: cao (đơn vị nhân vật, người ~70); ar: rộng / cao của ảnh; style: lối đánh (STYLES); say: tiếng kêu khi vào trận;
+// face: tâm mặt [x, y] theo tỉ lệ ảnh và cỡ khung mặt theo chiều cao (ảnh chân dung); el: hệ cố định; fly: lơ lửng trên đất; magic: đánh phép từ xa
+export const MONS = {
+  soi_yeu: { name: 'Sói yêu', h: 48, ar: 1.164, style: 'tiger', say: 'tiger', face: [0.83, 0.34, 0.34] },
+  huyet_lang: { name: 'Huyết lang', h: 52, ar: 1.195, style: 'tiger', say: 'tiger', face: [0.85, 0.4, 0.32] },
+  lang_vuong: { name: 'Thiên Lang Vương', h: 70, ar: 0.691, style: 'tiger', say: 'tiger', face: [0.62, 0.33, 0.28] },
+  hau_yeu: { name: 'Hầu yêu', h: 52, ar: 1.031, style: 'boar', say: 'ape', face: [0.6, 0.22, 0.34] },
+  ma_vien: { name: 'Ma viên', h: 62, ar: 1.022, style: 'boar', say: 'ape', face: [0.53, 0.28, 0.32] },
+  hon_don_thu: { name: 'Kim giác ngưu', h: 54, ar: 1.003, style: 'boar', say: 'boar', face: [0.76, 0.36, 0.34] },
+  xa_yeu: { name: 'Xà yêu', h: 50, ar: 0.989, style: 'snake', say: 'snake', face: [0.69, 0.22, 0.32] },
+  hu_xa: { name: 'Lôi văn xà', h: 52, ar: 0.989, style: 'snake', say: 'snake', face: [0.8, 0.25, 0.34], el: 'loi' },
+  bang_xa: { name: 'Băng giao', h: 54, ar: 0.941, style: 'snake', say: 'snake', face: [0.73, 0.29, 0.34], el: 'thuy' },
+  u_hon: { name: 'U hồn', h: 60, ar: 0.673, style: 'thuy', say: 'ghost', face: [0.55, 0.3, 0.42], fly: true, magic: true },
+  hu_anh: { name: 'Quỷ bức', h: 46, ar: 1.037, style: 'snake', say: 'ghost', face: [0.5, 0.46, 0.36], fly: true },
+  hac_thi: { name: 'Cương thi', h: 66, ar: 0.659, style: 'soldier', say: 'ghost', face: [0.42, 0.18, 0.3] },
+  ma_thi: { name: 'Ma thi', h: 64, ar: 0.597, style: 'soldier', say: 'demon', face: [0.45, 0.19, 0.3] },
+  xuong_giap: { name: 'Bạch cốt binh', h: 64, ar: 0.622, style: 'soldier', say: 'demon', face: [0.56, 0.15, 0.3] },
+  moc_yeu: { name: 'Thụ yêu', h: 72, ar: 0.933, style: 'officer', say: 'tree', face: [0.5, 0.52, 0.34] },
+  moc_linh: { name: 'Lão thụ tinh', h: 74, ar: 0.988, style: 'officer', say: 'tree', face: [0.5, 0.5, 0.34] },
+  bang_yeu: { name: 'Băng yêu', h: 56, ar: 0.621, style: 'thuy', say: 'ghost', face: [0.5, 0.2, 0.34], el: 'thuy', magic: true },
+  hon_don_linh: { name: 'Hỏa linh', h: 56, ar: 0.613, style: 'hoa', say: 'demon', face: [0.5, 0.25, 0.36], el: 'hoa', magic: true },
+  huyet_ma: { name: 'Huyết ma', h: 80, ar: 0.651, style: 'lord', say: 'demon', face: [0.5, 0.18, 0.24] },
+  hoang_tuyen_quy: { name: 'Hoàng Tuyền Quỷ Vương', h: 82, ar: 0.818, style: 'lord', say: 'ghost', face: [0.5, 0.2, 0.28], magic: true },
+  bang_hoang: { name: 'Băng hoàng', h: 84, ar: 0.794, style: 'lord', say: 'ghost', face: [0.64, 0.29, 0.26], el: 'thuy', fly: true, magic: true },
+  hu_khong_thu: { name: 'Hư Không Thần Long', h: 90, ar: 0.676, style: 'lord', say: 'demon', face: [0.74, 0.25, 0.26] },
+  thai_co_ma_than: { name: 'Thái Cổ Ma Thần', h: 90, ar: 0.662, style: 'lord', say: 'demon', face: [0.5, 0.17, 0.22] },
+  hon_don_de_quan: { name: 'Hỗn Độn Đế Quân', h: 90, ar: 0.890, style: 'lord', say: 'demon', face: [0.49, 0.22, 0.24] },
+};
+// Cỡ thân [cao, rộng] theo đơn vị nhân vật, dùng để đặt tên, vùng chạm, bóng
+export function lookSize(look) {
+  const m = look && look.mon && MONS[look.mon];
+  if (m) return [m.h, Math.round(m.h * m.ar)];
+  if (look && look.beast) return look.beast === 'tiger' ? [46, 80] : [46, 70];
+  return look && look.kind === 'lord' ? [86, 44] : [72, 40];
+}
+// Thân to ngang (thú, yêu thú bốn chân) thì đặt, chạm như thú
+export const wideLook = (look) => !!(look && (look.beast || (look.mon && MONS[look.mon] && MONS[look.mon].ar > 0.9)));
+
 const ELEM_ROTATION = ['hoa', 'thuy', 'loi'];
-// Thú dữ xuất hiện theo cảnh từng vùng
-const TERRITORY_BEASTS = [['boar', 'snake'], ['snake', 'tiger'], [], [], ['snake'], ['boar'], ['tiger'], ['tiger', 'snake'], [], [], [], []];
+// Thú dữ, yêu thú xuất hiện theo cảnh từng vùng (tên trong BEAST_NAMES là thú vẽ nhiều dáng, tên trong MONS là yêu thú một ảnh)
+const TERRITORY_BEASTS = [
+  ['boar', 'snake'], ['soi_yeu', 'tiger', 'u_hon'], ['hau_yeu', 'tiger'], [], ['hu_xa', 'snake'], ['boar', 'moc_yeu'],
+  ['tiger', 'ma_vien'], ['tiger', 'snake', 'moc_linh'], ['hon_don_linh', 'huyet_lang'], ['bang_yeu', 'hu_anh'], ['hac_thi', 'xuong_giap', 'hu_anh'], ['ma_thi', 'huyet_ma'],
+];
+// (yêu thú có hệ cố định đặt ở ô thứ nhất của vùng 2 loài: rơi đúng chỗ quân thứ 5 vốn cùng hệ đó, nên hệ quân trong vùng không đổi)
 const BEAST_NAMES = { boar: 'Heo rừng', tiger: 'Hổ dữ', snake: 'Rắn độc' };
 
 // Dải cấp quân thường của từng vùng [thấp, cao]; phó tướng giữ cổng ở cấp cao nhất, chủ tướng cao hơn 1 cấp.
@@ -485,7 +528,8 @@ export function territoryRoster(tIndex) {
     const element = ELEM_ROTATION[(tIndex + k) % 3];
     if (k >= 3 && beasts.length) {
       const b = beasts[k % beasts.length];
-      return makeEnemy({ name: BEAST_NAMES[b], level, element, tier: tIndex, ease, rank: 'normal', look: { beast: b } });
+      const mon = MONS[b];
+      return makeEnemy({ name: mon ? mon.name : BEAST_NAMES[b], level, element: (mon && mon.el) || element, tier: tIndex, ease, rank: 'normal', look: mon ? { mon: b } : { beast: b } });
     }
     const archer = k % 2 === 1;
     const name = archer ? t.archer : t.minion;
@@ -576,6 +620,7 @@ export const STYLES = {
 };
 export function styleOf(look, element) {
   if (look && look.beast) return STYLES[look.beast];
+  if (look && look.mon) return (MONS[look.mon] && STYLES[MONS[look.mon].style]) || null;
   return STYLES[look && look.kind] || STYLES[element] || null;
 }
 
@@ -684,19 +729,32 @@ const TOWER_GUARDS = {
   snake: ['Độc Mãng', 'Xích Luyện Xà', 'Thanh Lân Xà'],
   boar: ['Thiết Bối Trư', 'Cuồng Sơn Trư'],
 };
-const TOWER_LORDS = ['Thủ Tháp Lão Quái', 'Vô Diện Tôn Giả', 'Cửu U Ma Quân', 'Bắc Minh Kiếm Thánh', 'Thiên Lang Vương'];
-const TOWER_LOOKS = [{ kind: 'soldier' }, { kind: 'archer' }, { beast: 'tiger' }, { kind: 'officer' }, { beast: 'snake' }, { kind: 'soldier' }, { beast: 'boar' }, { kind: 'officer' }, { kind: 'archer' }];
+// Tháp chủ mỗi 10 tầng: người và yêu vương xen nhau, tầng 100 là Hỗn Độn Đế Quân, sau đó lặp lại
+const TOWER_LORDS = [
+  { name: 'Thủ Tháp Lão Quái' }, { name: 'Thiên Lang Vương', mon: 'lang_vuong' }, { name: 'Vô Diện Tôn Giả' },
+  { name: 'Hoàng Tuyền Quỷ Vương', mon: 'hoang_tuyen_quy' }, { name: 'Cửu U Ma Quân' }, { name: 'Băng Hoàng', mon: 'bang_hoang' },
+  { name: 'Bắc Minh Kiếm Thánh' }, { name: 'Hư Không Thần Long', mon: 'hu_khong_thu' }, { name: 'Thái Cổ Ma Thần', mon: 'thai_co_ma_than' },
+  { name: 'Hỗn Độn Đế Quân', mon: 'hon_don_de_quan' },
+];
+const TOWER_LOOKS = [
+  { kind: 'soldier' }, { mon: 'soi_yeu' }, { kind: 'archer' }, { mon: 'u_hon' }, { beast: 'tiger' }, { mon: 'xuong_giap' }, { kind: 'officer' },
+  { mon: 'hau_yeu' }, { mon: 'hac_thi' }, { beast: 'snake' }, { mon: 'bang_yeu' }, { mon: 'hu_anh' }, { kind: 'soldier' }, { mon: 'hon_don_linh' },
+  { mon: 'ma_vien' }, { kind: 'archer' }, { mon: 'huyet_lang' }, { mon: 'ma_thi' }, { kind: 'officer' }, { mon: 'moc_yeu' }, { mon: 'hon_don_thu' },
+  { beast: 'boar' }, { mon: 'xa_yeu' }, { mon: 'bang_xa' }, { mon: 'hu_xa' }, { mon: 'moc_linh' }, { mon: 'huyet_ma' },
+];
 export const towerLevel = (floor) => Math.min(MAX_LEVEL, floor + 1);
 export const isTowerLord = (floor) => floor % 10 === 0;
 export function towerFoe(floor) {
   const n = Math.max(1, floor | 0);
   const level = towerLevel(n);
   const lord = isTowerLord(n);
-  const element = ELEM_ROTATION[(n * 2) % 3];
-  const base = lord ? { kind: 'lord', look: (n / 10) % 8 } : { ...TOWER_LOOKS[n % TOWER_LOOKS.length] };
-  if (!base.beast) base.look = (n * 5) % 8;
-  const names = TOWER_GUARDS[base.beast || base.kind];
-  const name = lord ? TOWER_LORDS[(n / 10 - 1) % TOWER_LORDS.length] : names[Math.floor(n / TOWER_LOOKS.length) % names.length];
+  const tl = lord && TOWER_LORDS[(n / 10 - 1) % TOWER_LORDS.length];
+  const base = lord ? (tl.mon ? { mon: tl.mon } : { kind: 'lord', look: (n / 10) % 8 }) : { ...TOWER_LOOKS[n % TOWER_LOOKS.length] };
+  if (base.kind && !lord) base.look = (n * 5) % 8;
+  const mon = base.mon && MONS[base.mon];
+  const element = (mon && mon.el) || ELEM_ROTATION[(n * 2) % 3];
+  const names = mon ? [mon.name] : TOWER_GUARDS[base.beast || base.kind];
+  const name = lord ? tl.name : names[Math.floor(n / TOWER_LOOKS.length) % names.length];
   const ease = n < 9 ? 0.55 + 0.05 * n : 1; // vài tầng đầu nhẹ tay như làng tân thủ
   const e = makeEnemy({ name, level, element, tier: Math.min(11, Math.floor(level / 9)), look: base, rank: lord ? 'boss' : 'tower', ease });
   const over = Math.max(0, n - 99);

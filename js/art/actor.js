@@ -1,6 +1,7 @@
 // Nhân vật động trên canvas (dùng ở màn trận đấu, tạo nhân vật, doanh trại) và ảnh chân dung tĩnh.
 import { drawFigure, spriteBox } from './chars.js';
 import { makeCanvas } from './draw.js';
+import { lookSize } from '../data.js';
 
 // Khung bao rộng rãi để vung vũ khí không bị cắt: [trái, trên, phải, dưới] theo đơn vị nhân vật
 function boxFor(look, crop, element) {
@@ -16,7 +17,7 @@ function boxFor(look, crop, element) {
   return [-40, -92, 54, 5];
 }
 
-const shadowOf = (look) => (look && look.beast ? 27 : look && look.kind === 'lord' ? 21 : 15);
+const shadowOf = (look) => (look && look.mon ? Math.max(14, Math.min(27, lookSize(look)[1] * 0.33)) : look && look.beast ? 27 : look && look.kind === 'lord' ? 21 : 15);
 
 const live = new Set();
 let ticking = false;
