@@ -55,7 +55,7 @@ export function newGame(name, classId, look = 0) {
     pet: newPets(),                   // linh thú: con đang mang, kinh nghiệm, sao, trứng, Linh Đan, Thú Hồn (pets.js)
     tinh: 0,                          // Ma Tinh (rơi ở Ác mộng): chế và tẩy luyện đồ cấp 110, 120
     quick: { n: QUICK_MAX, at: 0 },   // lượt Hạ nhanh còn lại lúc `at` (idle.js)
-    settings: { haptics: true, fast2: false, hint: false }, // hint: đã biết cách đi trên bản đồ, khỏi nhắc nữa
+    settings: { haptics: true, fast2: false, hint: false, hideHat: false }, // hint: đã biết cách đi trên bản đồ, khỏi nhắc nữa
   };
 }
 

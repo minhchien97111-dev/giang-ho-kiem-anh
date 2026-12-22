@@ -8,6 +8,7 @@ import { drawWeaponGlow, drawDivine, warmGlow, glowScale, weaponColor, rainbowCo
 import { imageAura, auraUnder, auraOver, auraMotes, auraBoxOf } from './aura.js';
 import { glowTier, MONS, lookSize } from '../data.js';
 import { HK } from './hk.js';
+import { wearSheet, loadWear, canWear, wearKey } from './mac.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const c01 = (v) => Math.max(0, Math.min(1, v));
@@ -140,7 +141,25 @@ function partOf(file, name) {
   const b = ATLAS[file.split('_')[0]][name];
   return b ? { s, ax: b[0], ay: b[1], w: b[2], h: b[3], x: b[4], y: b[5] } : null;
 }
+// Nhân vật chính đang mặc đồ: hình ghép từ các món (mac.js). Ảnh món mới chưa nạp xong thì giữ hình đang có để khỏi chớp
+const worn = new Map(); // hệ -> hình mặc đồ gần nhất
+const wearsOf = (look) => { const W = look && look.wear && WHOLE[look.kind]; return W && W.one && canWear(W.n) ? W : null; };
+function wearFigure(W, look, element) {
+  const st = wearSheet(W.n, look.wear);
+  if (!st) { const o = worn.get(W.n); return o && !o.st.dead ? o : null; }
+  if (!st.F) {
+    const base = figure({ kind: look.kind }, element);
+    if (!base) return null;
+    st.F = { ...base, st, glow: true, warm: null, P: { ...base.P, ...st.P } }; // mí mắt lấy từ tờ gốc
+  }
+  worn.set(W.n, st.F);
+  return st.F;
+}
+export const wearReady = (look) => { const W = wearsOf(look); return !W || !!wearSheet(W.n, look.wear); };
+export const loadLook = (look) => { const W = wearsOf(look); return W ? loadWear(W.n, look.wear) : Promise.resolve(false); };
 function figure(look, element) {
+  const wear = wearsOf(look);
+  if (wear) { const f = wearFigure(wear, look, element); if (f) return f; }
   if (look && look.mon) return monFigure(look.mon);
   if (look && look.hk) return hkFigure(look.hk);
   const beast = look && look.beast;
@@ -511,7 +530,7 @@ function drawLord(g, F, state, t, p, phase, color) {
 
 // ---------- Người: đổi dáng vẽ sẵn, dáng đứng rời hai chân ----------
 function wpiece(g, F, n, px = 0, py = 0, X = px, Y = py, rot = 0, sx = 1, sy = sx) {
-  const k = WK(n);
+  const k = F.P[n].k || WK(n);
   rigid(g, F.P[n], px * k, py * k, X, Y, rot, sx / k, sy / k);
 }
 // o: breath, lean, y: thân; aN, aF, upN, upF: góc và độ nhấc từng chân; shut: nhắm mắt
@@ -585,7 +604,7 @@ function drawWhole(g, F, state, t, p, phase, color) {
   } else if (state === 'cheer') {
     const j = Math.abs(Math.sin(t * 5.2));
     put('cheer', { y: -j * 66, sy: 0.96 + j * 0.06, sx: 1.03 - j * 0.04 });
-  } else if (state === 'down') lie(g, F.P.hurt, WK('hurt'), b, 300, -1.3, () => wpiece(g, F, 'hurt'));
+  } else if (state === 'down') lie(g, F.P.hurt, F.P.hurt.k || WK('hurt'), b, 300, -1.3, () => wpiece(g, F, 'hurt'));
   else idle();
   g.restore();
 }

@@ -3,6 +3,7 @@
 import { generateLevel, canJump, PHYS, GATE_X, GATE_W, GATE_H, LEVEL_W } from './level.js';
 import { MOODS, paintSky, paintFar, paintMid, paintGround, drawTree, treeBox, drawProp, propBox, drawPlatform, drawGate, drawRiverCut, drawBridge, sprite, blit } from './art/scenery.js';
 import { drawFigure, ELEMENT_CLOTH } from './art/chars.js';
+import { heroLook } from './wear.js';
 import { iconImg } from './art/icons.js';
 import { drawProp2, drawPropRow, drawPlatform2, preloadProps, platParts } from './art/props.js';
 import { loadImg, imgReady, bgSrc, soilOf, topColor, edgeColor, drawPanorama, panoramaFor, drawSoil, skyFade, preloadTheme } from './art/backdrops.js';
@@ -112,7 +113,6 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
   const pDecor = (d) => (theme.pdecor ? theme.pdecor[d.seed % theme.pdecor.length] : null);
   preloadProps([...(theme.ptrees || []), ...(theme.pdecor || []), ...platParts(theme.plat), 'cong_dong', 'cong_mo', 'rao', 'leu', 'gia_vk', 'co', 'lua', 'ruong', 'ruong_mo', 'bien', 'lau']);
   const ms = mapState(S, tIndex);
-  const heroLook = { kind: `hero_${S.classId}`, look: S.look };
   const weaponPlus = S.equip.weapon?.plus || 0; // vũ khí sáng theo cấp cường hoá
   const armorGlow = glowTier(S.equip.armor?.plus || 0); // người sáng toàn thân theo cấp cường hoá áo
   const heroEl = S.classId;
@@ -1194,7 +1194,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     }
     bots.pushActors(actors, ctx, T, now, vis);
     const hst = !hero.ground ? (hero.vy < 0 ? 'jump' : 'fall') : Math.abs(hero.vx) > 8 ? 'walk' : 'idle';
-    actors.push({ x: hero.x, y: hero.y, z: 2, me: true, d: () => drawFigure(ctx, heroLook, heroEl, { facing: hero.facing, t: T, state: hst, phase: hero.phase, enh: weaponPlus, aura: armorGlow }) });
+    actors.push({ x: hero.x, y: hero.y, z: 2, me: true, d: () => drawFigure(ctx, heroLook(S), heroEl, { facing: hero.facing, t: T, state: hst, phase: hero.phase, enh: weaponPlus, aura: armorGlow }) });
     if (pet) { const at = pet.at(); actors.push({ x: at.x, y: at.y, z: pet.front || pet.strike ? 2.1 : 1.9, air: true, d: () => petArt.draw(ctx) }); }
     actors.sort((a, b) => a.z - b.z);
     if (pet) petShadow();

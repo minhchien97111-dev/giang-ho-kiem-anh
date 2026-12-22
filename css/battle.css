@@ -178,22 +178,23 @@
 .skills, .items { z-index: 3; display: flex; justify-content: space-around; align-items: flex-start; }
 .battle.land .skills, .battle.land .items { flex-direction: column; gap: 6px; justify-content: flex-start; align-items: center; }
 .orb-btn { --fill: 0%; width: calc(var(--orb) + 16px); padding: 0; border: 0; background: none; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px; transition: --fill .4s, transform .1s; }
+/* nút tròn: tranh chiêu phủ kín mặt nút, vành linh khí, khung đồng cổ vẽ tay (lòng khung = 77% bề ngang ảnh) */
 .orb {
-  position: relative; width: var(--orb); height: var(--orb); padding: 4px; border-radius: 50%;
-  background: conic-gradient(#fff2a8 0, #ffc23a var(--fill), #3a2c5c var(--fill), #2a1f48 100%); box-shadow: 0 0 0 2px #2a0f22, 0 0 0 3.5px #d99a36, 0 0 0 5px #2a0f22, 0 5px 10px rgba(5, 2, 20, .5);
+  position: relative; width: var(--orb); height: var(--orb); padding: 3.5px; border-radius: 50%;
+  background: conic-gradient(#ffe08a 0, #f0a028 var(--fill), #2c2244 var(--fill), #1c1430 100%); box-shadow: 0 5px 10px rgba(5, 2, 20, .5);
 }
-.orb-in { position: relative; display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: 50%; background: radial-gradient(circle at 50% 22%, #7a78c8, #2c2768 70%); box-shadow: inset 0 0 0 1.5px #2a0f22, inset 0 -6px 9px rgba(8, 2, 30, .45); }
-.orb-in::after { content: ""; position: absolute; left: 14%; right: 14%; top: 4%; height: 34%; border-radius: 50%; background: linear-gradient(180deg, rgba(255, 255, 255, .5), rgba(255, 255, 255, 0)); }
-.orb-in img { width: 78%; height: 78%; }
-.orb-btn.e-hoa .orb-in { background: radial-gradient(circle at 50% 22%, #ff9a6a, #8c1c34 75%); } .orb-btn.e-thuy .orb-in { background: radial-gradient(circle at 50% 22%, #7ad4ff, #163c94 75%); } .orb-btn.e-moc .orb-in { background: radial-gradient(circle at 50% 22%, #a8ec7a, #105a44 75%); } .orb-btn.e-loi .orb-in { background: radial-gradient(circle at 50% 22%, #c8a8ff, #3a1a8c 75%); }
-.orb-btn.item .orb-in { background: radial-gradient(circle at 50% 22%, #ffe2a0, #8a4a2c 75%); }
-.orb-btn b { max-width: 100%; font-size: 11px; line-height: 1.15; white-space: nowrap; color: #fff8e4; -webkit-text-stroke: 3px #2a0f22; paint-order: stroke fill; margin-top: 3px; letter-spacing: -.1px; }
-.cost-tag { position: absolute; right: -5px; bottom: -3px; min-width: 19px; padding: 0 4px; font-style: normal; font-size: 11px; font-weight: 900; line-height: 16px; text-align: center; color: #3a1a08; border-radius: 999px; background: linear-gradient(180deg, #fff3b0, #f2b03a); box-shadow: 0 0 0 1.5px #2a0f22; }
-.orb-btn.e-hoa:not(.charged) .orb-in, .orb-btn.e-thuy:not(.charged) .orb-in, .orb-btn.e-moc:not(.charged) .orb-in, .orb-btn.e-loi:not(.charged) .orb-in { filter: saturate(.55) brightness(.72); }
+.orb::after { content: ""; position: absolute; inset: -14.5%; background: url(../img/do/khung_nut.webp) center / 100% 100% no-repeat; pointer-events: none; }
+.orb-in { position: relative; display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: 50%; background: radial-gradient(circle at 50% 42%, #453f6c, #17112e 85%); }
+.orb-in::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #160a1c, inset 0 -5px 9px rgba(8, 2, 20, .4); }
+.orb-in img.sk { width: 100% !important; height: 100% !important; }
+.orb-btn.item .orb-in { background: radial-gradient(circle at 50% 42%, #a87848, #3a2016 88%); }
+.orb-btn b { max-width: 100%; font-size: 11px; line-height: 1.15; white-space: nowrap; color: #fff8e4; -webkit-text-stroke: 3px #2a0f22; paint-order: stroke fill; margin-top: 7px; letter-spacing: -.1px; }
+.cost-tag { position: absolute; z-index: 1; right: -5px; bottom: -3px; min-width: 19px; padding: 0 4px; font-style: normal; font-size: 11px; font-weight: 900; line-height: 16px; text-align: center; color: #3a1a08; border-radius: 999px; background: linear-gradient(180deg, #fff3b0, #f2b03a); box-shadow: 0 0 0 1.5px #2a0f22; }
+.orb-btn.e-hoa:not(.charged) .orb-in, .orb-btn.e-thuy:not(.charged) .orb-in, .orb-btn.e-moc:not(.charged) .orb-in, .orb-btn.e-loi:not(.charged) .orb-in { filter: saturate(.8) brightness(.6); }
 .orb-btn.locked .orb-in { filter: grayscale(1) brightness(.6); } .orb-btn.locked b { opacity: .75; }
 .orb-btn.item.empty { filter: grayscale(.9) brightness(.72); }
 .orb-btn.ready[data-skill] .orb { animation: orbready 1.1s ease-in-out infinite; }
-@keyframes orbready { 50% { box-shadow: 0 0 0 2px #2a0f22, 0 0 0 3.5px #fff0a8, 0 0 0 5px #2a0f22, 0 0 20px 7px rgba(255, 206, 90, .85); } }
+@keyframes orbready { 50% { box-shadow: 0 0 18px 9px rgba(255, 206, 90, .8); } }
 .orb-btn:active { transform: scale(.92); }
 
 /* ---------- Chữ nổi ---------- */
@@ -284,7 +285,7 @@
 
 @media (max-height: 420px) {
   .plate { --ava: 48px; height: 52px; } .pl-body { height: 48px; gap: 2px; } .bar { height: 12px; }
-  .orb-btn b { font-size: 10px; margin-top: 2px; }
+  .orb-btn b { font-size: 10px; margin-top: 5px; }
 }
 
 /* ===== v0.17: linh thú, ô thần, ô bị khoá, bùa đếm ngược ===== */

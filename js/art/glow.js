@@ -31,9 +31,18 @@ function canvas(w, h) {
   c.height = Math.max(1, Math.ceil(h));
   return c;
 }
+// Mặt nạ dựng lúc chạy (trang bị mặc lên người, xem mac.js). m: hàm trả về { w, k }, chỉ gọi khi vũ khí thật sự phát sáng
+export const setWeaponMask = (n, m) => { masks.set(n, m); };
+export function dropWeaponMask(n) {
+  const m = masks.get(n);
+  if (m && m.w) { free(m.w); free(m.k); }
+  masks.delete(n);
+  for (const k of [...built.keys()]) if (k.startsWith(`${n}|`)) dropBuilt(k);
+}
 export const hasWeaponGlow = (n) => !!(WEAPON_AXIS[n] || HK_AXIS[n]);
 function mask(n) {
-  const m = masks.get(n);
+  let m = masks.get(n);
+  if (typeof m === 'function') masks.set(n, (m = m()));
   if (m) return typeof m === 'object' ? m : null;
   if (typeof Image === 'undefined' || typeof document === 'undefined' || !hasWeaponGlow(n)) { masks.set(n, 'none'); return null; }
   masks.set(n, 'loading');

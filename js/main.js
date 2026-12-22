@@ -34,7 +34,8 @@ import { haptic, setHaptics, onViewChange } from './device.js';
 import { h, modal, toast, fmt, fmtShort, floatUp } from './ui.js';
 import { iconImg, installOrnaments, preloadTiles } from './art/icons.js';
 import { createActor, createPetActor, portrait } from './art/actor.js';
-import { loadSprites, hasSprite } from './art/chars.js';
+import { loadSprites, hasSprite, loadLook } from './art/chars.js';
+import { heroLook as wornLook } from './wear.js';
 import { startBattle } from './battleView.js';
 import { BUILD } from './version.js';
 import { startUpdateCheck } from './update.js';
@@ -233,8 +234,20 @@ const matName = (k, grade) => `${MATS[k]} cấp ${grade}`;
 const matIco = (k, size = 34) => h('div', { class: 'item-ico mat' }, iconImg(`mat_${k}`, size));
 // Nhãn +n tô màu theo cấp
 const plusTag = (plus) => (plus ? h('span', { class: `plus g${glowTier(plus)}` }, `+${plus}`) : null);
-const heroLook = () => ({ kind: `hero_${S.classId}`, look: S.look });
+const heroLook = () => wornLook(S); // kèm đồ đang mặc
 const weaponPlus = () => S.equip.weapon?.plus || 0;
+// Hình nhân vật trong bảng: vẽ to để thấy rõ đồ đang mặc, chân đứng giữa khung; phần khung thừa hai bên tràn ra ngoài
+function heroDoll(element) {
+  const a = createActor(heroLook(), element, { unit: 2.05, state: 'idle', enh: weaponPlus(), aura: armorGlow(), cls: 'actor-cv doll' });
+  a.el.style.left = `calc(50% - ${Math.round(a.originX)}px)`;
+  a.el.style.bottom = `${Math.round(12 - (parseFloat(a.el.style.height) - a.originY))}px`;
+  return a.el;
+}
+// Đội mũ thì che mất tóc: nút ẩn, hiện mũ trên hình (chỉ số của mũ vẫn tính như thường)
+const hatButton = () => (S.equip.hat ? h('button', {
+  class: 'hat-btn', 'aria-pressed': String(!!S.settings.hideHat),
+  onclick: () => { S.settings.hideHat = !S.settings.hideHat; haptic('select'); persist(); character(true); },
+}, S.settings.hideHat ? 'Hiện mũ' : 'Ẩn mũ') : null);
 // linh thú đang mang, đứng (bay) cạnh hình nhân vật; không mang con nào thì null
 const petBeside = (size, cheer = false) => (S.pet.on && petUnlocked(S, S.pet.on) ? createPetActor(S.pet.on, { size, cheer, cls: 'pet-side' }).el : null);
 const armorGlow = () => glowTier(S.equip.armor?.plus || 0); // người sáng toàn thân theo cấp cường hoá áo
@@ -1070,7 +1083,7 @@ let drillClass = null; // hệ đang chọn ở sân tập; null: theo nhân v�
 function practice(f) {
   const me = { ...S, classId: drillClass || S.classId };
   const el = CLASSES[me.classId].element;
-  const meLook = { kind: `hero_${me.classId}`, look: me.look };
+  const meLook = wornLook(me);
   const enemy = makeEnemy({ name: f.name, level: Math.max(2, Math.min(MAX_LEVEL, S.level)), element: f.element, rank: f.rank || 'normal', look: f.look });
   startBattle(app, {
     S: me, playerSpec: { ...playerSpec(me), skills: CLASSES[me.classId].skills, energy: MAX_ENERGY }, enemy, rng,
@@ -1588,7 +1601,7 @@ function character(keep = false) {
     h('div', { class: 'cv-power' }, iconImg('luc_chien', 18), h('span', {}, 'Lực chiến'), h('b', {}, fmt(heroPower(S)))),
     h('div', { class: 'cv-doll' },
       h('div', { class: 'cv-col' }, LEFT_SLOTS.map(slotCell)),
-      h('div', { class: `cv-figure e-${c.element}` }, createActor(heroLook(), c.element, { size: 158, state: 'idle', enh: weaponPlus(), aura: armorGlow() }).el, petBeside(46)),
+      h('div', { class: `cv-figure e-${c.element}` }, heroDoll(c.element), petBeside(46), hatButton()),
       h('div', { class: 'cv-col' }, RIGHT_SLOTS.map(slotCell))),
     bar('hp', 'heart', fmt(t.hp), 100),
     bar('xp', 'star', xpp.max ? 'Cấp tối đa' : S.level >= MAX_LEVEL ? `${fmt(S.xp)}/${fmt(xpp.need)}` : `${xpPct.toFixed(1)}%`, xpPct),
@@ -2051,7 +2064,10 @@ async function boot() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // xin trình duyệt đừng tự dọn mất tiến trình
   if (S) setHaptics(S.settings.haptics);
   const tip = app.querySelector('.tagline');
-  await loadSprites({ onProgress: (k) => { if (tip) tip.textContent = `Đang tải hình… ${Math.round(k * 100)}%`; } });
+  await Promise.all([
+    loadSprites({ onProgress: (k) => { if (tip) tip.textContent = `Đang tải hình… ${Math.round(k * 100)}%`; } }),
+    S && Promise.race([loadLook(heroLook()), new Promise((r) => { setTimeout(r, 6000); })]), // đồ đang mặc
+  ]);
   home();
   startUpdateCheck({ beforeReload: () => { if (S) persist(); } });
   onWakeFail(() => toast('Máy không cho giữ màn hình sáng. Hãy tắt Chế độ nguồn điện thấp, hoặc vào Cài đặt › Màn hình & Độ sáng › Tự động khóa › Không bao giờ.'));

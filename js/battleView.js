@@ -15,6 +15,7 @@ import { createActor, createPetActor, portrait } from './art/actor.js';
 import { PETS } from './pets.js';
 import { PET_H, PET_W } from './art/pets.js';
 import { hasSprite, strikeGap } from './art/chars.js';
+import { heroLook as wornLook } from './wear.js';
 import { iconImg, tileURL, TILE_COLOR } from './art/icons.js';
 import { createFx, createAmbient } from './art/fx.js';
 import { createSkillFx } from './art/skillfx.js';
@@ -159,7 +160,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
   });
 
   // ---- Cảnh chiến trường: nền phủ toàn màn hình, hai bên đứng hai phía bàn cờ ----
-  const heroLook = { kind: `hero_${S.classId}`, look: S.look };
+  const heroLook = wornLook(S); // kèm đồ đang mặc
   const eLook = enemy.look || { kind: 'soldier' };
   const eMon = eLook.mon && MONS[eLook.mon];
   const eScale = (eLook.beast ? 1.4 : eMon ? Math.max(1, Math.min(1.35, 66 / eMon.h)) : 1) * (enemy.boss ? 1.08 : 1);

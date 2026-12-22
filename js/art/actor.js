@@ -1,5 +1,5 @@
 // Nhân vật động trên canvas (dùng ở màn trận đấu, tạo nhân vật, doanh trại) và ảnh chân dung tĩnh.
-import { drawFigure, spriteBox } from './chars.js';
+import { drawFigure, spriteBox, wearReady, loadLook } from './chars.js';
 import { makeCanvas } from './draw.js';
 import { lookSize } from '../data.js';
 import { drawPet, preloadPet, PET_H } from './pets.js';
@@ -164,13 +164,19 @@ export function portrait(look, element, size = 64, { facing = 1, state = 'idle',
   el.style.width = `${cssW}px`;
   el.style.height = `${size}px`;
   const g = el.getContext('2d');
-  g.setTransform(u * dpr, 0, 0, u * dpr, -l * u * dpr, -t * u * dpr);
-  if (!crop) {
-    g.beginPath();
-    g.ellipse(0, 1, shadowOf(look), 3.6, 0, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(20,12,16,0.28)';
-    g.fill();
-  }
-  drawFigure(g, look, element, { facing, t: 0.4, state, p });
+  const paint = () => {
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, el.width, el.height);
+    g.setTransform(u * dpr, 0, 0, u * dpr, -l * u * dpr, -t * u * dpr);
+    if (!crop) {
+      g.beginPath();
+      g.ellipse(0, 1, shadowOf(look), 3.6, 0, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(20,12,16,0.28)';
+      g.fill();
+    }
+    drawFigure(g, look, element, { facing, t: 0.4, state, p });
+  };
+  paint();
+  if (!wearReady(look)) loadLook(look).then((ok) => { if (ok && wearReady(look)) paint(); }); // ảnh món đang mặc nạp xong thì vẽ lại
   return el;
 }
