@@ -1,5 +1,5 @@
 // Màn hình trận đấu: cảnh chiến trường + bàn cờ. Phát hoạt ảnh theo sự kiện từ Battle.
-import { Battle } from './battle.js';
+import { Battle, CHARGE_LEN, BREAK_VULN } from './battle.js';
 import { autoDecide, battlePref } from './farm.js';
 import { isAdjacent } from './board.js';
 import { h, sleep as rawSleep, modal, toast } from './ui.js';
@@ -21,9 +21,12 @@ const FX_TEXT = {
   phu: (a) => `+${energyText(a)} vạch linh khí`,
   tien: (a) => `+${a} tiền`,
   ngoc: (a) => `+${a} KN`,
-  trong: (a) => `+${a} hào khí`,
+  trong: (a) => `+${num(a)} hào khí`,
 };
-const STATUS_LABEL = { burn: 'Bỏng', poison: 'Độc', frozen: 'Băng', dodge: 'Né', stun: 'Tê liệt' };
+// số lẻ kiểu Việt: 4,5
+const num = (a) => String(Math.round(a * 10) / 10).replace('.', ',');
+// guard: còn Hộ thể cương khí; vuln: vỡ cương, đang lộ sơ hở (số lần ra tay); charge: đang vận công (số nhịp còn lại)
+const STATUS_LABEL = { burn: 'Bỏng', poison: 'Độc', frozen: 'Băng', dodge: 'Né', stun: 'Tê liệt', guard: 'Cương khí', vuln: 'Sơ hở', charge: 'Vận công' };
 const ELEM_ICON = { hoa: 'fire', thuy: 'water', loi: 'bolt' };
 const ELEM_COLOR = { hoa: '#ff7a2a', thuy: '#4ab8ff', loi: '#a07aff' };
 const HEAL = '#7bff8a';
@@ -90,11 +93,12 @@ function plate(f, side, look, boss, gauge) {
     [...enEl.children].forEach((x, i) => x.style.setProperty('--on', clamp(s.energy / ENERGY_SEG - i, 0, 1)));
     enEl.classList.toggle('full', s.energy >= MAX_ENERGY);
     if (moEl) {
-      [...moEl.children].forEach((x, i) => x.style.setProperty('--on', i < s.morale ? 1 : 0));
+      [...moEl.children].forEach((x, i) => x.style.setProperty('--on', clamp(s.morale - i, 0, 1))); // hào khí có phần lẻ
       moEl.classList.toggle('full', s.morale >= MAX_MORALE);
     }
     armorEl.replaceChildren(...(s.armor > 0 ? [iconImg('shield', 14), String(s.armor)] : []));
-    statusEl.replaceChildren(...Object.entries(s.status).filter(([, v]) => v).map(([k, v]) => [k === 'frozen' && stun ? 'stun' : k, v]).map(([k, v]) =>
+    // vận công đã có dấu riêng cạnh người địch, không cần chip
+    statusEl.replaceChildren(...Object.entries(s.status).filter(([k, v]) => v && k !== 'charge').map(([k, v]) => [k === 'frozen' && stun ? 'stun' : k, v]).map(([k, v]) =>
       h('span', { class: `chip st-${k}` }, STATUS_LABEL[k] + (typeof v === 'number' ? ` ${v}` : ''))));
     if (lastHp != null && s.hp < lastHp) { el.classList.remove('dmg'); void el.offsetWidth; el.classList.add('dmg'); }
     lastHp = s.hp;
@@ -148,7 +152,9 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   const eA = createActor(eLook, battle.e.element, { unit: 2, facing: -1, aura: foeGlow(enemy) }); // quái mạnh sáng toàn thân
   for (const A of [pA, eA]) { const raw = A.play; A.play = (st, ms = 450) => raw(st, ms / spd); } // múa nhanh theo tốc độ trận
   const pActor = h('div', { class: 'actor player' }, pA.el);
-  const eActor = h('div', { class: `actor enemy ${enemy.boss ? 'boss' : ''}` }, eA.el);
+  // Hộ thể cương khí: vỏ sáng vàng quanh người (CSS .actor.guarded::after); vận công: dấu đỏ trên đầu đếm nhịp
+  const chargeMark = h('div', { class: 'charge-mark' }, h('b', {}, 'Vận công'), h('span', { class: 'cm-pips' }));
+  const eActor = h('div', { class: `actor enemy ${enemy.boss ? 'boss' : ''}` }, eA.el, chargeMark);
   const animOf = (who) => (who === 'p' ? pA : eA);
   const actorOf = (who) => (who === 'p' ? pActor : eActor);
   const plateOf = (who) => (who === 'p' ? pPlate : ePlate);
@@ -222,6 +228,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     el.style.setProperty('--fy', px(A.originY));
     el.style.setProperty('--fw', px(u * (beast ? 62 : mon ? Math.max(36, Math.min(70, mw * 0.75)) : 42)));
     foot[who] = mon ? { x, y, h: u * (mh * 0.9 + (eMon.fly ? 8 : 0)), w: u * Math.max(14, mw * 0.4) } : { x, y, h: beast ? u * 44 : u * 62, w: u * (beast ? 34 : 16) };
+    el.style.setProperty('--fh', px(foot[who].h)); // chiều cao người: vỏ cương khí, dấu vận công
   }
 
   let lastLayout = '';
@@ -547,7 +554,9 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
       return;
     }
     const mine = battle.turn === 'p';
-    showBanner(mine ? 'Lượt của bạn' : `Lượt của ${battle.e.name}`, mine ? 'mine' : 'theirs');
+    // quái mạnh ra đòn chậm: ta đi battle.pace nước địch mới đi một lần
+    const left = battle.pace - battle.paced;
+    showBanner(mine ? (battle.pace > 1 ? `Lượt của bạn · còn ${left} nước` : 'Lượt của bạn') : `Lượt của ${battle.e.name}`, mine ? 'mine' : 'theirs');
     pActor.classList.toggle('active', mine);
     eActor.classList.toggle('active', !mine);
     pPlate.el.classList.toggle('turn', mine);
@@ -557,6 +566,10 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   function updatePanels(snap) {
     pPlate.update(snap.p, pActor.classList.contains('stun'));
     ePlate.update(snap.e, eActor.classList.contains('stun'));
+    const st = snap.e.status;
+    eActor.classList.toggle('guarded', !!st.guard);
+    eActor.classList.toggle('charging', st.charge > 0);
+    if (st.charge > 0) chargeMark.lastChild.replaceChildren(...Array.from({ length: CHARGE_LEN[battle.mode] || CHARGE_LEN.turn }, (_, i) => h('i', { class: i < st.charge ? 'on' : '' })));
   }
 
   let toldLow = false;
@@ -587,12 +600,35 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     // thú dữ thấp người: đẩy số lên cao để không dính vào chữ bên dưới
     if (d.amount > 0 || !d.absorbed) floatText(p.x + Math.random() * 24 - 12, foot[target].y - Math.max(foot[target].h * 0.95, cell * 3.1), `-${d.amount}`, d.crit ? 'dmg crit' : d.elem > 1 || d.rally ? 'dmg strong' : d.elem < 1 ? 'dmg weak' : 'dmg');
     if (d.absorbed) floatText(p.x, p.y + 22, `giáp đỡ ${d.absorbed}`, 'fx-khien small');
+    if (d.guarded) { fx.ring(p.x, p.y, foot[target].h * 0.55, '#ffd27a', { life: 0.32, width: 4 }); floatText(p.x, p.y + 44, 'cương khí đỡ', 'fx-guard small'); }
     if (d.crit) floatText(p.x, p.y - foot[target].h * 0.1, 'Chí mạng!', 'tag crit');
-    const tag = d.rally ? 'Xung trận x2!' : !d.crit && d.elem > 1 ? 'Khắc hệ!' : '';
+    const tag = d.rally ? 'Xung trận x2!' : !d.crit && d.elem > 1 ? 'Khắc hệ!' : !d.crit && d.vuln ? 'Sơ hở!' : '';
     if (tag) floatText(p.x, p.y - foot[target].h * (d.crit ? 0.36 : 0.1), tag, 'tag');
     if (attacker === 'e') { haptic('heavy'); if (Math.random() < 0.35) say('e', SAY.hit); } else {
       if (!toldLow && battle.e.hp > 0 && battle.e.hp < battle.e.maxHp * 0.3) { toldLow = true; say('e', SAY.low, true); } else if (big) say('e', SAY.hurt);
     }
+  }
+  // Phá cương: vỏ cương khí vỡ tan, địch lộ sơ hở
+  function shatter(who) {
+    const p = bodyAt(who, 0.5);
+    later(60, () => {
+      actorOf(who).classList.remove('guarded'); // vỏ cương khí vỡ ngay lúc trúng, không chờ hết hoạt ảnh
+      fx.shards(p.x, p.y, '#ffd27a', 9, { speed: 260, size: 7 });
+      fx.ring(p.x, p.y, foot[who].h * 0.75, '#ffe6a0', { life: 0.5, width: 8 });
+      floatText(p.x, p.y - foot[who].h * 0.5, 'Phá cương!', 'tag');
+      quake(8, 380);
+    });
+    showBanner(`Phá cương! Địch chịu thêm ${Math.round(BREAK_VULN * 100)}% đòn`, 'extra');
+  }
+  // Cắt ngang vận công: luồng khí đỏ tan đi, địch mất lượt
+  function interrupt(who, sk) {
+    const p = bodyAt(who, 0.6);
+    later(120, () => {
+      fx.flash(p.x, p.y, foot[who].h * 0.55, '#ffffff', { life: 0.3 });
+      fx.sparks(p.x, p.y, '#ff6a4a', 16, { speed: 260, size: 5, g: 80, life: 0.5 });
+      floatText(p.x, p.y - foot[who].h * 0.3, sk.doan ? 'Đoạn mạch!' : 'Cắt ngang!', 'tag crit');
+    });
+    showBanner('Cắt ngang vận công! Địch mất lượt', 'extra');
   }
   function showDamage(d, attacker) {
     attackMove(attacker);
@@ -760,9 +796,14 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
         // trạng thái hiện sau và thấp hơn, để không che số sát thương
         const note = (text, cls) => later(240, () => { const p = bodyAt(tgt, 0.26); floatText(p.x, p.y, text, cls); });
         if (ev.dodged) { /* né rồi: không hiện hiệu ứng lên địch */ } else if (ev.drained) { note(`-${energyText(ev.drained)} vạch linh khí`, 'fx-phu'); fx.orbs(bodyAt(tgt, 0.5), centerOf(plateOf(who).enEl), '#c478ff', 9); }
-        if (sk.freeze && !ev.dodged) { note(sk.stun ? 'Tê liệt!' : 'Đóng băng!', sk.stun ? 'fx-loi' : 'fx-thuy'); actorOf(tgt).classList.add('frozen'); actorOf(tgt).classList.toggle('stun', !!sk.stun); }
+        // quái mạnh vừa bị khống chế thì kháng lần kế (chỉ cắt ngang vận công mới làm mất lượt)
+        if (sk.freeze && !ev.dodged && ev.resisted) note(sk.stun ? 'Kháng tê liệt' : 'Kháng băng', 'fx-guard');
+        else if (sk.freeze && !ev.dodged) { note(sk.stun ? 'Tê liệt!' : 'Đóng băng!', sk.stun ? 'fx-loi' : 'fx-thuy'); actorOf(tgt).classList.add('frozen'); actorOf(tgt).classList.toggle('stun', !!sk.stun); }
+        if (ev.push) note('Đẩy lùi!', 'fx-dot');
         if (sk.dot && !ev.dodged) note(sk.dot.kind === 'burn' ? 'Thiêu đốt!' : 'Trúng độc!', sk.dot.kind === 'burn' ? 'fx-dot' : 'fx-sam');
         if (sk.cleanse) actorOf(who).classList.remove('frozen');
+        if (ev.broke) shatter(tgt);
+        if (ev.interrupted) interrupt(tgt, sk);
         haptic('medium');
         updatePanels(ev.snap);
         await sleep(520);
@@ -785,6 +826,55 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
         if (ev.kind !== 'fatigue') fx.sparks(p.x, p.y, ev.kind === 'burn' ? '#ff8a2a' : '#9be83a', 14, { speed: 130, g: -160, size: 5, life: 0.7 });
         updatePanels(ev.snap);
         await sleep(450);
+        break;
+      }
+      case 'guard': { // cương khí hồi lại
+        const c = bodyAt(ev.who, 0.5);
+        fx.ring(c.x, c.y, foot[ev.who].h * 0.7, '#ffd27a', { life: 0.5, width: 6 });
+        pulse(actorOf(ev.who), 'guard', 500);
+        updatePanels(ev.snap);
+        showBanner('Địch vận lại cương khí hộ thể', 'theirs');
+        await sleep(420);
+        break;
+      }
+      case 'charge': { // vận công: báo trước 2 nhịp rồi tung tuyệt kỹ
+        const c = bodyAt(ev.who, 0.5);
+        animOf(ev.who).play('cast', 520);
+        fx.ring(c.x, c.y, foot[ev.who].h * 0.75, '#ff5a3a', { life: 0.55, width: 6 });
+        fx.rise(foot[ev.who].x, foot[ev.who].y, foot[ev.who].h * 0.45, '#ff7a4a', 8);
+        updatePanels(ev.snap);
+        if (ev.start) {
+          showBanner('Địch vận công! Chiêu 2–3 vạch cắt được', 'theirs');
+          announce('Vận công!', 'lose', 900);
+          haptic('warning');
+        } else showBanner(`${battle.e.name} sắp tung tuyệt kỹ!`, 'theirs');
+        await sleep(ev.start ? 700 : 480);
+        break;
+      }
+      case 'ult': { // tuyệt kỹ sau khi vận công đủ
+        const who = ev.who;
+        const tgt = otherOf(who);
+        showBanner(`${who === 'p' ? 'Bạn' : battle.e.name} tung tuyệt kỹ!`, 'theirs');
+        cutin(who, 'Tuyệt kỹ');
+        animOf(who).play('cast', 480);
+        dimmer.className = `dimmer on e-${elemOf(who)}`;
+        const c = bodyAt(who, 0.5);
+        fx.ring(c.x, c.y, foot[who].h * 0.9, '#ff5a3a', { life: 0.5, width: 9 });
+        await sleep(480);
+        const p = bodyAt(tgt, 0.5);
+        fx.shot(c, p, ELEM_COLOR[elemOf(who)], { size: 26, life: 0.3 });
+        await sleep(300);
+        fx.flash(p.x, p.y, foot[tgt].h * 0.9, '#ff6a4a', { life: 0.4 });
+        fx.sparks(p.x, p.y, '#ffb36a', 22, { speed: 340, size: 6, life: 0.6 });
+        animOf(tgt).play('hit', 520);
+        pulse(actorOf(tgt), 'hit', 380);
+        quake(14, 520);
+        haptic('heavy');
+        floatText(p.x, foot[tgt].y - Math.max(foot[tgt].h * 0.95, cell * 3.1), `-${ev.amount}`, 'dmg crit');
+        if (ev.absorbed) floatText(p.x, p.y + 22, `giáp đỡ ${ev.absorbed}`, 'fx-khien small');
+        updatePanels(ev.snap);
+        later(420, () => dimmer.classList.remove('on'));
+        await sleep(560);
         break;
       }
       case 'strike':
@@ -812,6 +902,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
         await sleep(ev.push ? 120 : 420);
         break;
       case 'turn':
+      case 'pace':
         turnBanner();
         break;
       default:
@@ -860,7 +951,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     if (!finished && !paused && !battle.over) {
       if (live) {
         if (grace > 0) grace -= dt;
-        else if (!enemyBusy) {
+        else if (!enemyBusy && !locked) { // ta đang diễn nước đi / tuyệt chiêu thì thanh của địch đứng yên
           const evs = battle.tick(dt);
           if (evs.length) enemyMoves(evs);
         }
@@ -1109,8 +1200,10 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   refreshActions();
   turnBanner();
   const em = elementMult(battle.p.element, battle.e.element);
-  if (em > 1) showBanner(`Hệ ${ELEMENTS[battle.p.element].name} khắc ${ELEMENTS[battle.e.element].name}: bạn gây thêm 25% sát thương`, 'extra');
-  else if (em < 1) showBanner(`Cẩn thận: hệ ${ELEMENTS[battle.e.element].name} khắc ${ELEMENTS[battle.p.element].name}`, 'theirs');
+  const pct = Math.round(Math.abs(em - 1) * 100);
+  if (em > 1) showBanner(`Hệ ${ELEMENTS[battle.p.element].name} khắc ${ELEMENTS[battle.e.element].name}: bạn mạnh thêm ${pct}%`, 'extra');
+  else if (em < 1) showBanner(`Hệ ${ELEMENTS[battle.e.element].name} khắc ${ELEMENTS[battle.p.element].name}: bạn yếu đi ${pct}%`, 'theirs');
+  if (battle.e.guardUp) later(em !== 1 ? 1500 : 0, () => showBanner('Địch có cương khí: chiêu 2 vạch phá được', 'theirs'));
   later(560, () => announce(enemy.boss ? 'Quyết chiến!' : 'Khai chiến!', enemy.boss ? 'lose' : 'extra', 1000));
   later(1300, () => say('e', enemy.boss ? SAY.boss : SAY.start, true, true));
   later(2400, () => { if (!locked && !battle.over) turnBanner(); });

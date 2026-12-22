@@ -4,8 +4,8 @@ import {
   GAME_TITLE, itemName, CLASSES, ELEMENTS, ELEMENT_RULE, SKILLS, ITEMS, TERRITORIES, TITLES, SKILL_UNLOCK_LEVELS, MAX_CONSUMABLE,
   MAX_ENERGY, skillBars, ARENA_NAMES, arenaStakes, ARENA_KINDS, xpToNext, makeEnemy, battleMode, titleFor,
   towerFoe, towerReward, towerLevel, isTowerLord, ladderFoe, LADDER_SIZE, LADDER_REACH, LADDER_MILESTONES, territoryRoster, ladderLevel, powerNeed,
-  MAX_ENH, MAX_STONE, ENH_SLOTS, ENH_RATE, CHARMS, MERGE_N, MERGE_RATE, glowTier, stoneGrade, mergeCoins,
-  TILES, TILE_TYPES, MAX_LEVEL, SLOTS, SLOT_NAMES, GEAR_LEVELS, ATTRS, POINTS_PER_LEVEL, isGear, qualityOf,
+  MAX_ENH, MAX_STONE, ENH_SLOTS, ENH_RATE, CHARMS, MERGE_N, MERGE_RATE, glowTier, stoneGrade, mergeCoins, transferTier,
+  TILES, TILE_TYPES, MAX_LEVEL, HERO_MAX_LEVEL, SLOTS, SLOT_NAMES, GEAR_LEVELS, ATTRS, POINTS_PER_LEVEL, isGear, qualityOf,
   RARITY, SETS, SET_KEYS, setLineText, gearName, lineRange, MATS, MAT_KEYS, MAT_GRADES, RECIPES, CRAFT_ODDS, SET_ODDS, dismantleGain, territoryBand, matGrade,
 } from './data.js';
 import {
@@ -14,9 +14,14 @@ import {
   totalStones, mergeStones, buyCharm, bestCharm, enhanceCheck, enhance, transferCheck, transferEnh,
   allGear, findGear, gearStats, gearLines, pointsLeft, pointsTotal, addPoints, autoPoints, resetPoints,
   setCounts, setBonus, craftCheck, craft, dismantle, totalMats, powerOf as heroPower, ladderTargets,
+  xpProgress, foeTier, removeGear, undoRemove, buyBack, toggleLock, junkGear, powerIfEquipped, setLossIfEquipped,
+  stonePlan, usableCharms, charmOf, BEAST_MILESTONES, SOLD_KEEP,
 } from './state.js';
 import { farmCfg, saveFarmCfg, setWake, onWakeFail, FARM_LOSS_STOP } from './farm.js';
-import { ACHIEVEMENTS, ACH_GROUPS, achProgress, checkAchievements, achClaimable, claimAchievement } from './achieve.js';
+import {
+  ACHIEVEMENTS, ACH_GROUPS, achProgress, checkAchievements, achClaimable, claimAchievement,
+  bestiaryCatalog, beastProgress, beastPending, claimBeast, bestiaryClaimable, claimAll,
+} from './achieve.js';
 import { loadGame, saveGame, deleteSave, exportCode, importCode } from './save.js';
 import { initTelegram, telegramUserName, setBack, hasNativeBack, haptic, setHaptics, inTelegram, onViewChange } from './tg.js';
 import { h, modal, toast, fmt, floatUp } from './ui.js';
@@ -26,7 +31,7 @@ import { loadSprites, hasSprite } from './art/chars.js';
 import { startBattle } from './battleView.js';
 import { BUILD } from './version.js';
 import { startUpdateCheck } from './update.js';
-import { newSession, startExplore } from './explore.js';
+import { newSession, startExplore, tallyFarm } from './explore.js';
 import { THEMES } from './level.js';
 import { paintTitle } from './art/scenery.js';
 import { paintTitleArt, preloadTitleArt, titleArtReady } from './art/screens.js';
@@ -78,6 +83,7 @@ function walletEl() {
 }
 function screen(title, back, ...content) {
   setBack(back || null);
+  dropUndo(title);
   const showOwnBack = back && !hasNativeBack();
   const top = h('div', { class: 'topbar' },
     showOwnBack ? h('button', { class: 'btn tiny ghost back', onclick: back }, '‹ Về') : h('span', { class: 'back-space' }),
@@ -99,10 +105,36 @@ function persist() {
   if (fresh.length) setTimeout(() => toast(fresh.length > 1 ? `Đạt ${fresh.length} thành tựu mới! Vào Thành tựu nhận thưởng` : `Đạt thành tựu "${fresh[0].name}"! Vào Thành tựu nhận thưởng`), 350);
 }
 
+// Dải báo có nút "Hoàn tác" (thay cho hộp hỏi lại khi bán, phân rã, dọn túi): hiện khoảng 8 giây.
+// undo: hàm làm lại như cũ, trả về { ok, reason }; after: vẽ lại màn hình sau khi hoàn tác.
+let undoTimer = null;
+// Thanh Hoàn tác chỉ sống trên màn đã tạo ra nó: sang màn khác thì bỏ
+function dropUndo(title = null) {
+  const bar = document.getElementById('undo-bar');
+  if (bar && bar.dataset.at !== title) { clearTimeout(undoTimer); bar.remove(); }
+}
+function undoToast(msg, undo, after, ms = 8000) {
+  document.getElementById('undo-bar')?.remove();
+  clearTimeout(undoTimer);
+  const close = () => { clearTimeout(undoTimer); bar.classList.remove('show'); setTimeout(() => bar.remove(), 250); };
+  const bar = h('div', { id: 'undo-bar', role: 'status', 'data-at': document.querySelector('#app .topbar h1')?.textContent || '' },
+    h('span', {}, msg),
+    h('button', { class: 'btn tiny', onclick: () => {
+      close();
+      const r = undo();
+      if (!r.ok) return toast(r.reason);
+      persist(); haptic('success'); toast('Đã hoàn tác');
+      if (after) after();
+    } }, 'Hoàn tác'));
+  document.body.append(bar);
+  requestAnimationFrame(() => bar.classList.add('show'));
+  undoTimer = setTimeout(close, ms);
+}
+
 // ---------- Lực chiến ----------
 // Mức đề nghị theo cấp quân địch (powerNeed trong data.js); k: hệ số theo loại địch
 // (tinh anh dày máu hơn, thập đại cao thủ, tháp trên tầng 99 được tăng sức)
-const RANK_NEED = { boss: 1, elite: 0.9, champ: 1.25, tower: 0.95, ladder: 0.9 };
+const RANK_NEED = { boss: 1, elite: 0.9, champ: 1.25, tower: 0.95, ladder: 0.9, arena: 0.9 };
 const needPower = (level, k = 1) => powerNeed(level, k);
 const powerCls = (p, need) => (p >= need ? 'ok' : p >= need * 0.85 ? 'warn' : 'danger');
 // Dòng "Lực chiến của bạn / đề nghị": xanh đủ sức, vàng gần đủ (từ 85%), đỏ còn yếu
@@ -322,6 +354,7 @@ function currentMap() {
   return i >= 0 && i < TERRITORIES.length && isTerritoryUnlocked(S, i) ? i : 0;
 }
 function hub() {
+  dropUndo(); // ra bản đồ thì thôi hoàn tác của màn trước
   goExplore(currentMap());
 }
 
@@ -417,7 +450,7 @@ function goExplore(i, fresh = false) {
       { label: 'Chợ', icon: 'coin', tint: '#1f9a6a', go: () => shop() },
       { label: 'Lôi đài', icon: 'loi_dai', tint: '#8a4ae0', go: () => arena() },
       { label: 'Tháp', icon: 'thap', tint: '#c0503a', go: () => towerScreen() },
-      { label: 'Thành tựu', icon: 'huy_vang', tint: '#c88a12', badge: achClaimable(S) > 0, go: () => achScreen() },
+      { label: 'Thành tựu', icon: 'huy_vang', tint: '#c88a12', badge: achClaimable(S) + bestiaryClaimable(S) > 0, go: () => achScreen() },
       { label: 'Cài đặt', icon: 'banh_rang', tint: '#6a6ea8', go: () => settings() },
     ],
     // Lực chiến đề nghị khi gặp phó tướng, chủ tướng, quái tinh anh
@@ -435,6 +468,7 @@ function fightMonster(m) {
       // treo máy: đếm trận, thua liền mấy trận hoặc tự rút lui thì dừng
       if (battle.surrendered) { farm.on = false; setWake(false); } else if (r.win) {
         farm.wins++; farm.lossRow = 0; farm.xp += r.xp || 0; farm.coins += r.coins || 0;
+        tallyFarm(farm, r); // đá, nguyên liệu, đồ rơi của phiên treo máy (hiện trên dải treo máy)
       } else {
         farm.losses++; farm.lossRow++;
         if (farm.lossRow >= FARM_LOSS_STOP) { farm.on = false; setWake(false); setTimeout(() => toast(`Thua ${FARM_LOSS_STOP} trận liền nên đã dừng treo máy. Hãy chọn quái yếu hơn hoặc luyện thêm.`), 900); }
@@ -513,7 +547,7 @@ function farmScreen(i) {
         h('input', { type: 'number', class: 'fm-num', min: 5, max: 95, step: 5, value: c.potion, onchange: (ev) => { c.potion = ev.target.value; save(); ev.target.value = farmCfg(S).potion; } }), ' %'),
       h('small', { class: potions ? '' : 'warn' }, potions ? `Còn ${potions} bình thuốc` : 'Hết thuốc rồi, mua thêm ở Chợ')));
   const start = () => {
-    if (!picked().length && !c.champ && !c.elite) return toast('Hãy chọn ít nhất một loại quái');
+    if (!picked().length && !c.champ && !c.elite && !(c.boss && isConquered(S, i))) return toast('Hãy chọn ít nhất một loại quái');
     session.farm = { on: true, wins: 0, losses: 0, lossRow: 0, xp: 0, coins: 0 };
     setWake(c.wake);
     haptic('success');
@@ -527,7 +561,9 @@ function farmScreen(i) {
       monRows,
       check('Quái tinh anh', c.champ, (v) => { c.champ = v; }, 'Mạnh hơn nhiều, rơi đồ quý, dễ thua'),
       check(`Phó tướng: ${roster.elite.name}`, c.elite, (v) => { c.elite = v; }, `Cấp ${roster.elite.level} · giữ cổng trại`, face(roster.elite)),
-      h('p', { class: 'muted small' }, 'Chủ tướng không tự đánh.')),
+      isConquered(S, i)
+        ? check(`Tỉ thí chủ tướng: ${roster.boss.name}`, c.boss, (v) => { c.boss = v; }, `Cấp ${roster.boss.level} · vùng đã dẹp yên, đánh mãi để kiếm đá`, face(roster.boss))
+        : h('p', { class: 'muted small' }, 'Chủ tướng chỉ tự tỉ thí khi vùng đã dẹp yên.')),
     h('h3', {}, 'Tuyệt chiêu và thuốc'),
     h('p', { class: 'muted small' }, 'Tuyệt chiêu tự dùng khi đủ linh khí, chọn 1.'),
     skills,
@@ -621,42 +657,48 @@ async function showResult(battle, enemy, ctx, back) {
 }
 
 // ---------- Lôi đài ----------
-let arenaPool = null;
-function rollArena() {
-  const names = [...ARENA_NAMES].sort(() => rng() - 0.5);
-  arenaPool = [-1, 0, 2].map((off, i) => {
-    const level = Math.max(1, S.level + off);
-    const element = pick(rng, ['hoa', 'thuy', 'loi']);
-    const tier = Math.min(11, Math.floor(level / 1.6));
-    const look = { kind: pick(rng, ARENA_KINDS), look: Math.floor(rng() * 8) };
-    return makeEnemy({ name: names[i], level, element, tier, look });
+// Ba hiệp khách đấu cược quay từ S.arena.seed nên vào lại game vẫn gặp đúng ba người đó.
+// Cấp theo cấp nhân vật (tối đa 100, nội dung dừng ở 100); bậc tiền, kinh nghiệm mỗi ô như bảng xếp hạng (foeTier).
+// Đổi đối thủ: miễn phí một lần sau mỗi trận đấu cược (S.arena.free).
+function arenaFoes() {
+  const r = makeRng(S.arena.seed || 1);
+  const names = [...ARENA_NAMES].sort(() => r() - 0.5);
+  return [-1, 0, 2].map((off, i) => {
+    const level = Math.max(1, Math.min(MAX_LEVEL, S.level + off));
+    const element = pick(r, ['hoa', 'thuy', 'loi']);
+    const look = { kind: pick(r, ARENA_KINDS), look: Math.floor(r() * 8) };
+    return makeEnemy({ name: names[i], level, element, tier: foeTier(level), look });
   });
 }
+const newArenaSeed = () => { S.arena.seed = 1 + Math.floor(rng() * 1e9); };
 function arena(drill = false) { // drill: quay lại ngay phần sân tập ở cuối trang
-  if (!arenaPool) rollArena();
-  const stakes = arenaStakes(S.level);
-  const cards = arenaPool.map((e) => h('div', { class: 'stage' },
+  const stakes = arenaStakes(Math.min(MAX_LEVEL, S.level));
+  const cards = arenaFoes().map((e) => h('div', { class: 'stage arena-card' },
     h('div', { class: `stage-sprite e-${e.element}` }, portrait(e.look, e.element, 76, { facing: -1, crop: 'bust' })),
     h('div', { class: 'stage-info' },
       h('b', {}, `Hiệp khách ${e.name}`),
       h('div', { class: 'small' }, `Cấp ${e.level} · `, elemTag(e.element)),
+      powerLine(needPower(e.level, RANK_NEED.arena)),
       h('div', { class: 'stakes' }, stakes.map((st) => h('button', {
         class: 'btn tiny', disabled: S.coins < st,
         onclick: () => {
           if (!placeArenaStake(S, st)) return toast('Không đủ tiền cược');
+          newArenaSeed(); S.arena.free = true; // vào trận là có bộ đối thủ mới và lại được đổi miễn phí một lần
           persist();
-          const enemy = e;
-          arenaPool = null;
-          fight(enemy, { kind: 'arena', stake: st, title: `Lôi đài · cược ${fmt(st)} tiền`, theme: 'thanh', mood: 'dawn' }, () => arena());
+          fight(e, { kind: 'arena', stake: st, title: `Lôi đài · cược ${fmt(st)} tiền`, theme: 'thanh', mood: 'dawn' }, () => arena());
         },
       }, iconImg('coin', 12), ` ${fmt(st)}`))))));
+  const reroll = h('button', {
+    class: 'btn arena-reroll', disabled: !S.arena.free,
+    onclick: () => { if (!S.arena.free) return; newArenaSeed(); S.arena.free = false; persist(); haptic('select'); arena(); },
+  }, S.arena.free ? 'Đổi đối thủ (miễn phí 1 lần)' : 'Đã đổi · đấu 1 trận để đổi tiếp');
   screen('Lôi đài', hub,
     ladderPanel(),
     h('h3', {}, 'Đấu cược'),
     h('p', { class: 'muted small' }, 'Thách đấu hiệp khách giang hồ. Thắng nhận lại gấp đôi tiền cược cùng kinh nghiệm, thua mất tiền cược. Mức cược tăng theo cấp của bạn.'),
     h('div', { class: 'notice' }, `Thành tích: ${S.arena.wins} thắng · ${S.arena.losses} thua`),
     h('div', { class: 'stages' }, cards),
-    h('button', { class: 'btn', onclick: () => { rollArena(); arena(); } }, 'Đổi đối thủ'),
+    reroll,
     h('h3', {}, 'Sân tập'),
     h('p', { class: 'muted small' }, 'Chọn hệ muốn thử rồi chọn địch. Vào trận có đủ ba tuyệt chiêu và đầy linh khí. Thắng thua không tính, nhân vật của bạn không đổi.'),
     h('div', { class: 'drill-hero' }, ['hoa', 'loi', 'thuy'].map((id) => h('button', {
@@ -759,8 +801,29 @@ function achMedal(a) {
   const i = list.indexOf(a.reward.coins) / Math.max(1, list.length - 1);
   return i < 0.34 ? 'huy_dong' : i < 0.67 ? 'huy_bac' : 'huy_vang';
 }
+let achView = 'ach'; // 'ach': thành tựu, 'beast': Yêu thú phổ
 function achScreen() {
   checkAchievements(S);
+  const nAch = achClaimable(S);
+  const nBeast = bestiaryClaimable(S);
+  const viewTabs = h('div', { class: 'tabs ach-view' }, [['ach', 'Thành tựu', nAch], ['beast', 'Yêu thú phổ', nBeast]].map(([k, label, n]) => h('button', {
+    class: `tab ${k === achView ? 'on' : ''}`, onclick: () => { achView = k; haptic('select'); achScreen(); },
+  }, label, n ? h('span', { class: 'tab-badge' }, String(n)) : null)));
+  // Nhận tất cả: mọi thành tựu đã đạt và mọi mốc Yêu thú phổ, báo gộp một dòng
+  const claimAllBtn = h('button', {
+    class: `btn small claim-all ${nAch + nBeast ? 'primary' : ''}`, disabled: !(nAch + nBeast),
+    onclick: () => {
+      const r = claimAll(S);
+      if (!r.ach && !r.beasts) return toast('Chưa có gì để nhận');
+      haptic('success'); persist();
+      const parts = [];
+      if (r.coins) parts.push(`${fmt(r.coins)} bạc`);
+      for (const g of Object.keys(r.stones).map(Number).sort((a, b) => b - a)) parts.push(`${r.stones[g]} đá ${g}`);
+      toast(`Nhận ${parts.join(', ')}`);
+      achScreen();
+    },
+  }, nAch + nBeast ? `Nhận tất cả (${nAch + nBeast})` : 'Nhận tất cả');
+  if (achView === 'beast') return beastScreen(viewTabs, claimAllBtn);
   const list = ACHIEVEMENTS.filter((a) => a.group === achGroup).map((a) => achProgress(S, a));
   // Đã đạt mà chưa nhận lên đầu, đã nhận xuống cuối
   list.sort((x, y) => (x.done && !x.got ? 0 : x.got ? 2 : 1) - (y.done && !y.got ? 0 : y.got ? 2 : 1));
@@ -783,11 +846,64 @@ function achScreen() {
         achScreen();
       } }, ok ? 'Nhận' : 'Chưa đạt')));
   screen('Thành tựu', hub,
-    h('div', { class: 'notice' }, `Đã đạt ${done}/${ACHIEVEMENTS.length} thành tựu`),
+    viewTabs,
+    h('div', { class: 'ach-top' }, h('div', { class: 'notice' }, `Đã đạt ${done}/${ACHIEVEMENTS.length} thành tựu`), claimAllBtn),
     h('div', { class: 'tabs ach-tabs' }, ACH_GROUPS.map(([g, label]) => h('button', {
       class: `tab ${g === achGroup ? 'on' : ''}`, onclick: () => { achGroup = g; haptic('select'); achScreen(); },
     }, label, count(g) ? h('span', { class: 'tab-badge' }, String(count(g))) : null))),
     h('div', { class: 'ach-list' }, rows));
+}
+// Yêu thú phổ: đếm số quái từng loại đã hạ; đạt mốc 10, 100, 500, 1000 con nhận đá (cấp đá theo vùng của loài)
+let beastGroup = null; // nhóm đang xem (vùng 0..11, 12 là Thông Thiên Tháp)
+const BEAST_RANK = { elite: 'Phó tướng', boss: 'Chủ tướng' };
+function beastScreen(viewTabs, claimAllBtn) {
+  const groups = bestiaryCatalog();
+  const pending = (g) => g.list.filter((e) => beastProgress(S, e.name).can > 0).length;
+  if (beastGroup == null || !groups[beastGroup]) {
+    const k = groups.findIndex((g) => pending(g));
+    beastGroup = k >= 0 ? k : Math.min(groups.length - 2, currentMap());
+  }
+  const all = groups.flatMap((g) => g.list);
+  const met = all.filter((e) => beastProgress(S, e.name).n > 0).length;
+  const kills = Object.values(S.bestiary || {}).reduce((a, b) => a + (b.n || 0), 0);
+  const chips = h('div', { class: 'beast-zones' }, groups.map((g, i) => h('button', {
+    class: `bz ${i === beastGroup ? 'on' : ''} ${g.tower || isTerritoryUnlocked(S, i) ? '' : 'far'}`,
+    onclick: () => { beastGroup = i; haptic('select'); achScreen(); },
+  }, g.tower ? 'Tháp' : String(i + 1), pending(g) ? h('i', { class: 'bz-dot' }) : null)));
+  const grp = groups[beastGroup];
+  const rows = grp.list.map((e) => {
+    const p = beastProgress(S, e.name, e.grade);
+    const seen = p.n > 0;
+    const next = p.next;
+    const lo = p.claimed ? BEAST_MILESTONES[p.claimed - 1][0] : 0;
+    const width = next ? Math.min(100, ((p.n - lo) / (next[0] - lo)) * 100) : 100;
+    const rank = grp.tower ? (e.rank === 'boss' ? 'Tháp chủ' : `Tầng ${e.floor}`) : BEAST_RANK[e.rank];
+    const pend = beastPending(S, e.name);
+    return h('div', { class: `ach beast ${p.can ? 'ok' : ''} ${seen ? '' : 'unseen'}` },
+      h('span', { class: `beast-face stage-sprite e-${e.element}` }, portrait(e.look, e.element, 44, { facing: -1, crop: 'face' })),
+      h('div', { class: 'ach-info' },
+        h('b', {}, e.name, rank ? h('small', { class: 'beast-rank' }, ` · ${rank}`) : null),
+        h('small', {}, seen ? `Đã hạ ${fmt(p.n)}${p.c ? ` · tinh anh ${fmt(p.c)}` : ''}` : 'Chưa hạ con nào'),
+        h('div', { class: 'ach-bar' }, h('i', { style: { width: `${width}%` } }), h('span', {}, next ? `${fmt(p.n)}/${fmt(next[0])}` : `${fmt(p.n)} · đã đủ mốc`)),
+        h('div', { class: 'ach-rw' }, p.can
+          ? [iconImg(`da${p.grade}`, 14), ` Chờ nhận ${pend} đá ${p.grade}`]
+          : next ? [`Mốc ${fmt(next[0])} con: `, iconImg(`da${p.grade}`, 14), ` ${next[1]} đá ${p.grade}`] : 'Đã nhận đủ thưởng')),
+      p.can
+        ? h('button', { class: 'btn tiny primary', onclick: () => {
+          const r = claimBeast(S, e.name);
+          if (!r.ok) return toast(r.reason);
+          haptic('success'); persist(); toast(`Nhận ${r.n} đá cấp ${r.grade}`); achScreen();
+        } }, 'Nhận')
+        : h('span', { class: 'ach-tag muted' }, next ? 'Chưa đạt' : 'Đủ'));
+  });
+  screen('Thành tựu', hub,
+    viewTabs,
+    h('div', { class: 'ach-top' }, h('div', { class: 'notice' }, `Đã gặp ${met}/${all.length} loài · hạ ${fmt(kills)} con`), claimAllBtn),
+    h('p', { class: 'muted small' }, 'Hạ đủ 10, 100, 500, 1000 con mỗi loài thì nhận đá. Đá theo cấp vùng cao nhất bạn đã hạ loài đó (tháp: theo tầng). Quái tinh anh tính chung tên.'),
+    chips,
+    h('h3', { class: 'beast-title' }, grp.title, grp.tower || isTerritoryUnlocked(S, beastGroup) ? null : h('small', { class: 'muted' }, ' · chưa tới')),
+    h('div', { class: 'ach-list' }, rows));
+  app.querySelector('.bz.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 
 // ---------- Sân tập: thử từng loại địch, không mất tiền, không tính thắng thua ----------
@@ -806,7 +922,7 @@ function practice(f) {
   const me = { ...S, classId: drillClass || S.classId };
   const el = CLASSES[me.classId].element;
   const meLook = { kind: `hero_${me.classId}`, look: me.look };
-  const enemy = makeEnemy({ name: f.name, level: Math.max(2, S.level), element: f.element, rank: f.rank || 'normal', look: f.look });
+  const enemy = makeEnemy({ name: f.name, level: Math.max(2, Math.min(MAX_LEVEL, S.level)), element: f.element, rank: f.rank || 'normal', look: f.look });
   let leave = null;
   setBack(() => leave && leave());
   startBattle(app, {
@@ -847,8 +963,26 @@ function shop() {
       h('div', { class: 'shop-actions' }, h('button', { class: 'btn primary', disabled: S.coins < it.price, onclick: () => doBuy(id) },
         iconImg('coin', 12), ` ${fmt(it.price)}`)));
   });
+  // Mua lại: 5 món bán gần nhất, đúng giá đã bán (lỡ tay bán nhầm thì chuộc lại được)
+  const sold = (S.sold || []).map((e, i) => h('div', { class: 'shop-row' },
+    gIco(e.g, 44),
+    h('div', { class: 'shop-info' },
+      h('b', { class: `qn r${e.g.q || 0}` }, gname(e.g), ' ', plusTag(e.g.plus)),
+      h('small', { class: 'muted' }, `${RARITY[e.g.q || 0].name} · ${SLOT_NAMES[ITEMS[e.g.id].slot]} · cấp ${ITEMS[e.g.id].level}`)),
+    h('div', { class: 'shop-actions' }, h('button', {
+      class: 'btn', disabled: S.coins < e.p,
+      onclick: () => {
+        const r = buyBack(S, i);
+        if (!r.ok) return toast(r.reason);
+        persist(); haptic('success'); toast(`Đã mua lại ${gname(r.gear)}`); shop();
+      },
+    }, iconImg('coin', 12), ` ${fmt(e.p)}`))));
   screen('Chợ', hub, shopTabs(tabs), h('div', { class: 'shop-list' }, rows),
-    h('p', { class: 'muted small' }, 'Chợ chỉ bán đồ cấp 1. Đồ cấp 10 trở lên phải chế ở Lò rèn bằng nguyên liệu rơi khi đánh quái. Đồ mua về nằm trong túi ở mục Nhân vật.'));
+    h('p', { class: 'muted small' }, 'Chợ chỉ bán đồ cấp 1. Đồ cấp 10 trở lên phải chế ở Lò rèn bằng nguyên liệu rơi khi đánh quái. Đồ mua về nằm trong túi ở mục Nhân vật.'),
+    sold.length ? [
+      h('h3', {}, 'Mua lại'),
+      h('p', { class: 'muted small' }, `${SOLD_KEEP} món bán gần nhất, mua lại đúng giá đã bán.`),
+      h('div', { class: 'shop-list' }, sold)] : null);
 }
 function useShop(tabs) {
   const rows = ['thuoc', 'ruou', 'tay_tuy'].map((id) => {
@@ -885,7 +1019,7 @@ function charmShop(tabs) {
   };
   const ids = (kind) => Object.keys(CHARMS).filter((id) => CHARMS[id].kind === kind);
   screen('Chợ', hub, shopTabs(tabs),
-    h('p', { class: 'muted small' }, 'Bùa bảo hộ giữ nguyên cấp khi cường hoá xịt. Chỉ cần khi đồ đang ở giữa hai mốc (mốc: +4, +8, +12, +14, +16, +18). Bùa bậc cao dùng thay được bùa bậc thấp. Dùng xong là mất.'),
+    h('p', { class: 'muted small' }, 'Bùa bảo hộ giữ nguyên cấp khi cường hoá xịt. Chỉ cần khi đồ đang ở giữa hai mốc (mốc: +4, +8, +12, +14, +16, +18). Lò rèn tự dùng bùa đúng bậc; bùa bậc cao hơn cũng dùng được nhưng chỉ khi bạn tự chọn. Dùng xong là mất.'),
     h('div', { class: 'shop-list' }, ids('protect').map(row)),
     h('h3', {}, 'Bùa chuyển cấp'),
     h('p', { class: 'muted small' }, 'Chuyển cấp cường hoá sang món cùng loại có cấp thấp hơn. Món cũ về +0.'),
@@ -906,19 +1040,34 @@ let enhTab = 'craft';
 let craftSlot = 'weapon';
 let enhSel = null;   // món đang chọn
 let enhK = -1;       // số đá đặt vào (-1: tự đặt đủ)
-let enhCharm = true; // dùng bùa bảo hộ nếu có
+// Chỉ tự đặt đá đúng cấp cần. Đá cấp cao hơn chỉ dùng khi người chơi bật "Dùng cả đá cấp cao"
+// (tắt sẵn, không lưu vào save, đổi sang món khác là tắt lại).
+let enhHigh = false;
+// Bùa bảo hộ: 'auto' tự dùng bùa đúng bậc nếu có; null không dùng; id: bùa người chơi tự chọn (được chọn bùa bậc cao hơn).
+// Sau mỗi lần quay về lại 'auto', để bùa đắt không bị dùng tiếp mà không hay.
+let enhCharmPick = 'auto';
 let moveFrom = null;
 let moveTo = null;
+let movePick = null; // bùa chuyển cấp người chơi tự chọn (bậc cao hơn bậc cần)
 const gearList = () => allGear(S); // đồ đang mặc trước, rồi đồ trong túi
 const pickStrip = (list, cur, set) => h('div', { class: 'enh-strip' }, list.map((o) => h('button', {
   class: `enh-pick ${o.u === cur ? 'on' : ''}`, onclick: () => { set(o.u); haptic('select'); enhanceScreen(); },
 }, gIco(o, 38), h('small', {}, `+${o.plus}`))));
-// Thứ tự đá sẽ bị trừ khi đặt k viên cho cấp n: đá đúng cấp trước, thiếu thì lấy cấp cao hơn
-function stonePlan(grade, k) {
-  const out = [];
-  for (let g = grade; g <= MAX_STONE && out.length < k; g++) for (let i = 0; i < (S.stones[g] || 0) && out.length < k; i++) out.push(g);
-  return out;
+// Chọn món để cường hoá (từ túi đồ hoặc thanh chọn): đặt lại số đá, tắt đá cấp cao, bùa về tự chọn
+function pickEnh(u) { enhSel = u; enhK = -1; enhHigh = false; enhCharmPick = 'auto'; }
+// Nơi rơi đá cấp g: các vùng giang hồ và các tầng tháp
+function stoneWhere(g) {
+  const zones = TERRITORIES.filter((_, i) => stoneGrade(i) === g).map((t) => t.place);
+  const f0 = 10 * (g - 1) + 1;
+  return `${zones.join(', ')} · Tháp tầng ${g < MAX_STONE ? `${f0}–${f0 + 9}` : `${f0} trở lên`}`;
 }
+// "3 đá 5" hoặc "2 đá 6 + 1 đá 7"
+function stoneUseText(plan) {
+  const cnt = {};
+  for (const g of plan) cnt[g] = (cnt[g] || 0) + 1;
+  return Object.keys(cnt).map(Number).sort((a, b) => a - b).map((g) => `${cnt[g]} đá ${g}`).join(' + ');
+}
+const charmShort = (id) => CHARMS[id].name.replace(/^Bùa (bảo hộ|chuyển cấp) /, '');
 function enhanceScreen(fx = null) {
   const tabs = [['craft', 'Chế tạo'], ['up', 'Cường hoá'], ['stone', 'Túi đá'], ['move', 'Chuyển cấp']];
   const body = enhTab === 'craft' ? craftTab() : enhTab === 'stone' ? stoneBag() : enhTab === 'move' ? moveTab() : enhanceTab();
@@ -931,10 +1080,10 @@ function enhanceScreen(fx = null) {
 function enhanceTab() {
   const owned = gearList();
   if (!owned.length) return h('p', {}, 'Bạn chưa có món đồ nào để cường hoá.');
-  if (!owned.some((g) => g.u === enhSel)) enhSel = (S.equip.weapon || owned[0]).u;
+  if (!owned.some((g) => g.u === enhSel)) pickEnh((S.equip.weapon || owned[0]).u);
   const sel = findGear(S, enhSel).it;
   const { plus } = sel;
-  const strip = pickStrip(owned, enhSel, (u) => { enhSel = u; enhK = -1; });
+  const strip = pickStrip(owned, enhSel, (u) => { if (u !== enhSel) pickEnh(u); });
   const head = h('div', { class: 'enh-head' },
     h('div', { class: 'enh-big' }, gIco(sel, 66)),
     h('div', { class: 'shop-info' },
@@ -943,32 +1092,69 @@ function enhanceTab() {
       plus < MAX_ENH ? h('small', {}, 'Lên ', plusTag(plus + 1), `: ${statsText(gstats(sel, plus + 1))}`) : h('small', { class: 'gold' }, 'Đã cường hoá tối đa')));
   if (plus >= MAX_ENH) return h('div', {}, strip, h('div', { class: 'enh-panel' }, head));
 
-  const probe = enhanceCheck(S, enhSel, 1);
+  const probe = enhanceCheck(S, enhSel, 1, null, enhHigh);
+  const grade = probe.grade;
   const maxK = Math.min(ENH_SLOTS, probe.have);
   if (enhK < 0 || enhK > maxK) enhK = Math.min(probe.full, maxK);
+  // Bùa bảo hộ: tự dùng bùa đúng bậc; bùa bậc cao hơn chỉ khi người chơi chạm chọn
   const need = probe.need;
-  const charmId = need ? bestCharm(S, 'protect', need) : null;
-  const useCharm = !!(charmId && enhCharm);
-  const chk = enhanceCheck(S, enhSel, enhK, useCharm ? charmId : null);
-  const plan = stonePlan(probe.grade, enhK);
+  const exactId = need ? charmOf('protect', need) : null;
+  const ownedCharms = need ? usableCharms(S, 'protect', need) : [];
+  let charmId = null;
+  if (need && enhCharmPick === 'auto') charmId = (S.charms[exactId] || 0) > 0 ? exactId : null;
+  else if (need && enhCharmPick && ownedCharms.includes(enhCharmPick)) charmId = enhCharmPick;
+  const useCharm = !!charmId;
+  const chk = enhanceCheck(S, enhSel, enhK, charmId, enhHigh);
+  const plan = stonePlan(S, probe.n, enhK, enhHigh);
   const slots = h('div', { class: 'enh-slots' },
     ...Array.from({ length: ENH_SLOTS }, (_, i) => h('button', {
-      class: `enh-slot ${plan[i] ? 'full' : ''}`,
+      class: `enh-slot ${plan[i] ? 'full' : ''} ${plan[i] && plan[i] !== grade ? 'hi' : ''}`,
       onclick: () => { enhK = plan[i] ? i : Math.min(maxK, i + 1); haptic('select'); enhanceScreen(); },
     }, plan[i] ? iconImg(`da${plan[i]}`, 30) : null)),
     h('button', {
       class: `enh-slot charm ${useCharm ? 'full' : ''} ${need ? '' : 'off'}`,
       onclick: () => {
         if (!need) return toast('Đang ở mốc, xịt không tụt cấp nên không cần bùa');
-        if (!charmId) { shopTab = 'charm'; return shop(); }
-        enhCharm = !enhCharm; haptic('select'); enhanceScreen();
+        if (useCharm) { enhCharmPick = null; haptic('select'); return enhanceScreen(); }
+        if ((S.charms[exactId] || 0) > 0) { enhCharmPick = 'auto'; haptic('select'); return enhanceScreen(); }
+        if (ownedCharms.length) return toast('Chạm chọn bùa ở hàng bên dưới');
+        shopTab = 'charm'; shop();
       },
-    }, useCharm ? iconImg(charmId, 32) : h('small', {}, need ? (charmId ? 'Bùa' : 'Mua bùa') : 'Không cần bùa')));
+    }, useCharm
+      ? [iconImg(charmId, 30), h('b', {}, charmShort(charmId)), h('small', {}, fmt(CHARMS[charmId].price))]
+      : h('small', {}, need ? (ownedCharms.length ? 'Không dùng bùa' : 'Mua bùa') : 'Không cần bùa')));
+  // Hàng chọn bùa: không dùng, bùa đúng bậc (có hoặc mua), các bùa bậc cao hơn đang có
+  const charmRow = need ? h('div', { class: 'charm-pick' },
+    h('small', { class: 'muted' }, `Bùa bảo hộ (cần bậc ${CHARMS[exactId].name.replace('Bùa bảo hộ ', '')}):`),
+    h('div', { class: 'cp-list' },
+      h('button', { class: `cp ${useCharm ? '' : 'on'}`, onclick: () => { enhCharmPick = null; haptic('select'); enhanceScreen(); } }, h('b', {}, 'Không dùng')),
+      [exactId, ...ownedCharms.filter((id) => id !== exactId)].map((id) => {
+        const n = S.charms[id] || 0;
+        return h('button', {
+          class: `cp ${id === charmId ? 'on' : ''} ${n ? '' : 'none'} ${id === exactId ? '' : 'hi'}`,
+          onclick: () => {
+            if (!n) { shopTab = 'charm'; return shop(); }
+            enhCharmPick = id === exactId ? 'auto' : id; haptic('select'); enhanceScreen();
+          },
+        }, iconImg(id, 24), h('span', {}, h('b', {}, charmShort(id)), h('small', {}, n ? `còn ${n} · giá ${fmt(CHARMS[id].price)}` : `Mua ${fmt(CHARMS[id].price)}`)));
+      }))) : null;
+  // Đá: chỉ đá đúng cấp; có đá cấp cao hơn thì cho bật dùng thêm
+  const highToggle = grade < MAX_STONE && (probe.higher > 0 || enhHigh) ? h('label', { class: 'enh-high' },
+    h('input', { type: 'checkbox', checked: enhHigh, onchange: (ev) => { enhHigh = ev.target.checked; enhK = -1; haptic('select'); enhanceScreen(); } }),
+    h('span', {}, h('b', {}, 'Dùng cả đá cấp cao'), h('small', {}, `Đang có ${probe.higher} viên đá ${grade + 1}–${MAX_STONE}. Tắt sẵn để không tiêu nhầm đá quý.`))) : null;
+  const empty = !probe.have;
+  const useLine = empty
+    ? h('div', { class: 'stone-out' },
+      h('b', { class: 'warn' }, `Hết đá ${grade}`),
+      h('small', {}, `Đá ${grade} rơi ở ${stoneWhere(grade)}${grade > 1 ? `, hoặc hợp từ đá ${grade - 1}` : ''}.`),
+      h('button', { class: 'btn small', onclick: () => { enhTab = 'stone'; enhanceScreen(); } }, iconImg(`da${grade}`, 18), ' Túi đá'))
+    : h('div', { class: 'stone-use' }, h('span', { class: 'muted' }, 'Sẽ dùng'), h('b', { class: plan.some((g) => g !== grade) ? 'warn' : '' }, enhK ? stoneUseText(plan) : 'chưa đặt đá'));
   const failText = need ? (useCharm ? `Xịt: bùa giữ nguyên +${plus}` : `Xịt: tụt về +${probe.fall}`) : `Xịt: vẫn giữ +${plus}`;
   const info = h('div', { class: 'enh-info' },
     h('div', {}, h('span', { class: 'muted' }, 'Tỉ lệ thành công'), h('b', { class: 'enh-rate' }, `${+chk.chance.toFixed(1)}%`)),
-    h('small', { class: 'muted' }, `Tối đa ${ENH_RATE[probe.n]}% khi đặt ${probe.full} viên đá ${probe.grade}${probe.grade < MAX_STONE ? ' (đá cấp cao hơn cũng được)' : ''}. Đang có ${probe.have} viên dùng được.`),
+    h('small', { class: 'muted' }, `Tối đa ${ENH_RATE[probe.n]}% khi đặt ${probe.full} viên đá ${grade}. Đang có ${probe.exact} viên đá ${grade}${enhHigh && probe.higher ? ` và ${probe.higher} viên cấp cao hơn` : ''}.`),
     h('div', {}, h('span', { class: 'muted' }, 'Tốn'), h('b', {}, iconImg('coin', 14), ` ${fmt(probe.coins)} bạc`)),
+    useCharm ? h('small', { class: 'muted' }, `Dùng 1 ${CHARMS[charmId].name} (giá ${fmt(CHARMS[charmId].price)} bạc)`) : null,
     h('small', { class: need && !useCharm ? 'warn' : 'muted' }, failText));
   const ctrl = h('div', { class: 'enh-ctrl' },
     h('button', { class: 'btn tiny', disabled: enhK <= 0, onclick: () => { enhK--; enhanceScreen(); } }, '−'),
@@ -978,16 +1164,18 @@ function enhanceTab() {
   const go = h('button', {
     class: 'btn primary big enh-go', disabled: !chk.ok,
     onclick: () => {
-      const r = enhance(S, enhSel, enhK, useCharm ? charmId : null, rng);
+      const r = enhance(S, enhSel, enhK, charmId, rng, enhHigh);
       if (!r.ok) return toast(r.reason);
       persist();
       haptic(r.success ? 'success' : 'error');
       enhK = -1;
+      enhCharmPick = 'auto';
       enhanceScreen(r);
     },
   }, iconImg('anvil', 20), ` Cường hoá lên +${probe.n}`);
   return h('div', {}, strip,
-    h('div', { class: 'enh-panel' }, head, slots, ctrl, info, chk.ok ? null : h('small', { class: 'warn center' }, chk.reason), go));
+    h('div', { class: 'enh-panel' }, head, slots, charmRow, highToggle, useLine, empty ? null : ctrl, info,
+      chk.ok || empty ? null : h('small', { class: 'warn center' }, chk.reason), go));
 }
 // Hiệu ứng sau khi quay: thành công thì loé sáng theo màu cấp mới, xịt thì khói xám
 function playEnhFx(r) {
@@ -1092,7 +1280,7 @@ function stoneBag() {
   const rows = [];
   for (let g = 1; g <= MAX_STONE; g++) {
     const n = S.stones[g] || 0;
-    const where = TERRITORIES.filter((_, i) => stoneGrade(i) === g).map((t) => t.place).join(', ');
+    const where = stoneWhere(g);
     const can = Math.min(Math.floor(n / MERGE_N), Math.floor(S.coins / mergeCoins(g)));
     const doMerge = (times) => {
       const r = mergeStones(S, g, times, rng);
@@ -1128,21 +1316,36 @@ function moveTab() {
   const targets = owned.filter((g) => g.u !== moveFrom && ITEMS[g.id].slot === ITEMS[from.id].slot && g.plus < from.plus);
   if (!targets.some((g) => g.u === moveTo)) moveTo = targets[0] ? targets[0].u : null;
   const to = moveTo != null ? findGear(S, moveTo).it : null;
-  const chk = to ? transferCheck(S, moveFrom, moveTo) : { ok: false, reason: 'Chưa có món cùng loại cấp thấp hơn để nhận' };
+  const chk = to ? transferCheck(S, moveFrom, moveTo, movePick) : { ok: false, reason: 'Chưa có món cùng loại cấp thấp hơn để nhận' };
+  // Bùa chuyển cấp: tự dùng bùa đúng bậc; bùa bậc cao hơn (rất đắt) chỉ dùng khi chạm chọn
+  const tier = transferTier(from.plus);
+  const exactId = charmOf('transfer', tier);
+  const higher = usableCharms(S, 'transfer', tier).filter((id) => id !== exactId);
+  const pickRow = to ? h('div', { class: 'charm-pick' },
+    h('small', { class: 'muted' }, higher.length ? `Bùa cần: ${CHARMS[exactId].name}. Bùa bậc cao hơn chỉ dùng khi bạn chọn:` : `Bùa cần: ${CHARMS[exactId].name}${S.charms[exactId] ? '' : ' (chạm để mua ở chợ)'}`),
+    h('div', { class: 'cp-list' }, [exactId, ...higher].map((id) => {
+      const n = S.charms[id] || 0;
+      return h('button', {
+        class: `cp ${chk.ok && chk.charm === id ? 'on' : ''} ${n ? '' : 'none'} ${id === exactId ? '' : 'hi'}`,
+        onclick: () => { if (!n) { shopTab = 'charm'; return shop(); } movePick = id === exactId ? null : id; haptic('select'); enhanceScreen(); },
+      }, iconImg(id, 24), h('span', {}, h('b', {}, charmShort(id)), h('small', {}, n ? `còn ${n} · giá ${fmt(CHARMS[id].price)}` : `Mua ${fmt(CHARMS[id].price)}`)));
+    }))) : null;
   return h('div', {},
     h('p', { class: 'muted small' }, 'Chuyển toàn bộ cấp cường hoá sang món cùng loại có cấp thấp hơn. Món cũ về +0. Cần bùa chuyển cấp mua ở chợ: Sơ (tới +8), Trung (tới +14), Thượng (tới +20).'),
-    h('div', { class: 'label' }, 'Chuyển từ'), pickStrip(sources, moveFrom, (u) => { moveFrom = u; moveTo = null; }),
+    h('div', { class: 'label' }, 'Chuyển từ'), pickStrip(sources, moveFrom, (u) => { moveFrom = u; moveTo = null; movePick = null; }),
     h('div', { class: 'label' }, 'Sang'), targets.length ? pickStrip(targets, moveTo, (u) => { moveTo = u; }) : h('p', { class: 'muted small' }, 'Không có món cùng loại cấp thấp hơn.'),
     h('div', { class: 'enh-panel' },
       to ? h('p', {}, gname(from), ' ', plusTag(from.plus), ' → ', gname(to), ' ', plusTag(from.plus)) : null,
-      chk.ok ? h('small', { class: 'muted' }, `Dùng 1 ${CHARMS[chk.charm].name} (đang có ${S.charms[chk.charm]})`) : h('small', { class: 'warn' }, chk.reason),
+      pickRow,
+      chk.ok ? h('small', { class: 'muted' }, `Dùng 1 ${CHARMS[chk.charm].name} (giá ${fmt(CHARMS[chk.charm].price)} bạc · đang có ${S.charms[chk.charm]})`) : h('small', { class: 'warn' }, chk.reason),
       h('button', {
         class: 'btn primary big', disabled: !chk.ok,
         onclick: async () => {
-          const r = transferEnh(S, moveFrom, moveTo);
+          const r = transferEnh(S, moveFrom, moveTo, movePick);
           if (!r.ok) return toast(r.reason);
+          movePick = null;
           persist(); haptic('success'); toast(`${gname(to)} đã lên +${r.plus}`);
-          enhSel = moveTo; enhTab = 'up'; enhanceScreen();
+          pickEnh(moveTo); enhTab = 'up'; enhanceScreen();
         },
       }, 'Chuyển cấp')));
 }
@@ -1167,8 +1370,9 @@ function character(keep = false) {
     }, h('span', { class: 'eq-box' }, g ? gIco(g, 38) : h('div', { class: 'item-ico' }, iconImg(itemIcon(`${slot}_0`), 32, 'ic dim')), g ? plusMark(g.plus) : null, g?.set ? h('span', { class: 'cell-set' }, SETS[g.set].name) : null),
     h('small', {}, SLOT_NAMES[slot]));
   };
-  const need = xpToNext(S.level);
-  const xpPct = S.level >= MAX_LEVEL ? 100 : Math.min(100, (S.xp / need) * 100);
+  // Thanh kinh nghiệm: qua cấp 100 vẫn lên tiếp (cần nhiều kinh nghiệm hơn hẳn), chỉ dừng ở cấp HERO_MAX_LEVEL
+  const xpp = xpProgress(S);
+  const xpPct = xpp.pct;
   const bar = (cls, ico, text, p) => h('div', { class: `cv-bar ${cls}` }, iconImg(ico, 16), h('div', { class: 'cv-track' }, h('i', { style: `width:${p}%` }), h('span', {}, text)));
   const left = h('div', { class: 'cv-panel cv-hero' },
     h('div', { class: 'cv-name' }, elemTag(c.element), h('b', {}, S.name), h('span', { class: 'cv-lv' }, `Cấp ${S.level}`)),
@@ -1178,7 +1382,7 @@ function character(keep = false) {
       h('div', { class: `cv-figure e-${c.element}` }, createActor(heroLook(), c.element, { size: 158, state: 'idle', enh: weaponPlus(), aura: armorGlow() }).el),
       h('div', { class: 'cv-col' }, RIGHT_SLOTS.map(slotCell))),
     bar('hp', 'heart', fmt(t.hp), 100),
-    bar('xp', 'star', S.level >= MAX_LEVEL ? 'Cấp tối đa' : `${xpPct.toFixed(1)}%`, xpPct),
+    bar('xp', 'star', xpp.max ? 'Cấp tối đa' : S.level >= MAX_LEVEL ? `${fmt(S.xp)}/${fmt(xpp.need)}` : `${xpPct.toFixed(1)}%`, xpPct),
     h('div', { class: 'cv-money' }, iconImg('coin', 16), h('b', {}, fmt(S.coins)), iconImg('da1', 16), h('b', {}, fmt(totalStones(S)))));
   const pts = pointsLeft(S);
   const tabs = [['bag', 'Trang bị'], ['stats', 'Chỉ số'], ['skill', 'Kỹ năng']];
@@ -1203,12 +1407,21 @@ function bagEntries() {
   for (const [id, n] of Object.entries(S.charms)) if (n > 0) out.push({ kind: 'charm', id, n });
   return out;
 }
+// Lọc túi: Tất cả / Trang bị / Nguyên liệu / Đá & Bùa
+let bagFilter = 'all';
+const BAG_FILTERS = [['all', 'Tất cả'], ['gear', 'Trang bị'], ['mat', 'Nguyên liệu'], ['stone', 'Đá & Bùa']];
+const bagShow = (e) => bagFilter === 'all' || (bagFilter === 'gear' ? e.kind === 'gear' : bagFilter === 'mat' ? e.kind === 'mat' : e.kind === 'stone' || e.kind === 'charm');
 function bagPanel() {
-  const cells = bagEntries().map((e) => {
+  const p0 = heroPower(S);
+  const cells = bagEntries().filter(bagShow).map((e) => {
     if (e.kind === 'gear') {
       const it = ITEMS[e.g.id];
+      // ▲ xanh: mặc món này thì Lực chiến tăng
+      const up = S.level >= it.level && powerIfEquipped(S, e.g.u) > p0;
       return h('button', { class: `bag-cell ${S.level < it.level ? 'locked' : ''}`, onclick: () => { haptic('select'); gearInfo(e.g.u); } },
-        gIco(e.g, 34), plusMark(e.g.plus), h('span', { class: 'cell-lv' }, `Lv${it.level}`), e.g.set ? h('span', { class: 'cell-setdot' }) : null);
+        gIco(e.g, 34), plusMark(e.g.plus), h('span', { class: 'cell-lv' }, `Lv${it.level}`), e.g.set ? h('span', { class: `cell-setdot ${e.g.lock ? 'shift' : ''}` }) : null,
+        up ? h('span', { class: 'cell-up', title: 'Mặc vào tăng Lực chiến' }, '▲') : null,
+        e.g.lock ? h('span', { class: 'cell-lock', title: 'Đã khoá' }, '🔒') : null);
     }
     if (e.kind === 'mat') {
       return h('button', { class: 'bag-cell', onclick: () => { haptic('select'); stackInfo(e); } },
@@ -1218,13 +1431,38 @@ function bagPanel() {
       : e.kind === 'charm' ? h('div', { class: 'item-ico charm' }, iconImg(e.id, 34)) : itemIco(e.id, 0, 34);
     return h('button', { class: 'bag-cell', onclick: () => { haptic('select'); stackInfo(e); } }, ico, h('span', { class: 'cell-n' }, fmt(e.n)));
   });
-  const total = Math.max(30, Math.ceil((cells.length + 1) / 6) * 6);
+  const total = Math.max(bagFilter === 'all' ? 30 : 12, Math.ceil((cells.length + 1) / 6) * 6);
   while (cells.length < total) cells.push(h('div', { class: 'bag-cell empty' }));
+  const chips = h('div', { class: 'bag-filter' }, BAG_FILTERS.map(([k, label]) => h('button', {
+    class: `bf ${k === bagFilter ? 'on' : ''}`, onclick: () => { bagFilter = k; haptic('select'); character(true); },
+  }, label)));
+  // Dọn túi: đồ thừa (kém hơn đồ đang mặc cùng ô, +0, không thuộc bộ, chưa khoá); không hỏi lại, có nút Hoàn tác
+  const junk = junkGear(S);
+  const clean = (mode) => {
+    const r = removeGear(S, junk.map((g) => g.u), mode);
+    if (!r.ok) return toast(r.reason);
+    persist(); haptic('success');
+    const parts = [];
+    if (r.dis.length) parts.push(`phân rã ${r.dis.length} món (+${r.mats.reduce((a, m) => a + m.n, 0)} nguyên liệu)`);
+    if (r.sold.length) parts.push(`bán ${r.sold.length} món${mode === 'dis' ? ' cấp 1' : ''} (+${fmt(r.coins)} bạc)`);
+    const msg = parts.join(', ');
+    character(true);
+    undoToast(msg.charAt(0).toUpperCase() + msg.slice(1), () => undoRemove(S, r.undo), () => character(true));
+  };
+  const cleanBox = bagFilter === 'all' || bagFilter === 'gear' ? h('div', { class: 'bag-clean' },
+    h('div', { class: 'bc-txt' }, h('b', {}, 'Dọn túi'), h('small', { class: 'muted' }, junk.length
+      ? `${junk.length} món thừa: kém hơn đồ đang mặc cùng ô, chưa cường hoá, không thuộc bộ, chưa khoá`
+      : 'Không có đồ thừa. Đồ thừa là món kém hơn đồ đang mặc cùng ô, chưa cường hoá, không thuộc bộ, chưa khoá.')),
+    h('div', { class: 'bc-btns' },
+      h('button', { class: 'btn small', disabled: !junk.length, onclick: () => clean('sell') }, 'Bán đồ thừa'),
+      h('button', { class: 'btn small', disabled: !junk.length, onclick: () => clean('dis') }, 'Phân rã đồ thừa'))) : null;
   return h('div', {},
+    chips,
     h('div', { class: 'bag-grid' }, cells),
     h('div', { class: 'bag-foot' },
       h('small', { class: 'muted' }, `${S.gear.length} món đồ · ${fmt(totalMats(S))} nguyên liệu`),
-      h('button', { class: 'btn tiny', onclick: () => { sortBag(); persist(); haptic('select'); character(true); } }, 'Sắp xếp')));
+      h('button', { class: 'btn tiny', onclick: () => { sortBag(); persist(); haptic('select'); character(true); } }, 'Sắp xếp')),
+    cleanBox);
 }
 function sortBag() {
   const ord = (g) => SLOTS.indexOf(ITEMS[g.id].slot);
@@ -1253,37 +1491,61 @@ async function gearInfo(u) {
   const cur = f.slot ? null : S.equip[it.slot];
   const cnt = setCounts(S);
   const dg = dismantleGain(g);
+  // Mặc vào thì Lực chiến đổi thế nào (tính trên bản sao), và có làm mất dòng ẩn của bộ đang mặc không
+  const p0 = heroPower(S);
+  const p1 = !f.slot && can ? powerIfEquipped(S, u) : null;
+  const dp = p1 == null ? 0 : p1 - p0;
+  const powerRow = p1 == null ? null : h('div', { class: `gi-power ${dp > 0 ? 'up' : dp < 0 ? 'down' : ''}` },
+    iconImg('luc_chien', 16), ` Lực chiến ${fmt(p0)} → `, h('b', {}, fmt(p1)), ` (${dp > 0 ? '+' : dp < 0 ? '−' : '±'}${fmt(Math.abs(dp))})`);
+  const setLoss = !f.slot && can ? setLossIfEquipped(S, u).flatMap((x) => x.lost.map((m) => h('div', { class: 'gi-setloss' },
+    `Mặc món này sẽ mất dòng ${m} món của bộ ${SETS[x.set].name} (${setLineText(m === 6 ? SETS[x.set].six : SETS[x.set].four)})`))) : [];
+  // Khoá: món khoá không bán, không phân rã, Dọn túi bỏ qua
+  const lockFace = (on) => [h('span', {}, on ? '🔒' : '🔓'), h('span', { class: 'gl-t' }, on ? ' Đã khoá' : ' Khoá')];
+  const lockBtn = h('button', { class: `btn tiny gi-lock ${g.lock ? 'on' : ''}`, 'aria-label': 'Khoá món này', onclick: () => {
+    const on = toggleLock(S, u);
+    persist(); haptic('select');
+    lockBtn.classList.toggle('on', on);
+    lockBtn.replaceChildren(...lockFace(on));
+    lockBtn.closest('.modal')?.classList.toggle('gi-locked', on);
+    if (charTab === 'bag' && app.querySelector('.cv')) character(true);
+  } }, ...lockFace(g.lock));
   const body = h('div', { class: 'gear-info' },
     h('div', { class: 'gi-head' }, gIco(g, 54),
       h('div', {},
         h('b', { class: `qn r${g.q || 0}` }, gname(g), ' ', plusTag(g.plus)),
         h('div', {}, rarityTag(g.q), ' ', h('small', { class: 'muted' }, `${SLOT_NAMES[it.slot]} · cấp ${it.level}${f.slot ? ' · đang mặc' : ''}`)),
-        can ? null : h('small', { class: 'warn' }, `Cần cấp ${it.level} mới mặc được`))),
+        can ? null : h('small', { class: 'warn' }, `Cần cấp ${it.level} mới mặc được`)),
+      lockBtn),
     gearLineRows(g),
     g.set ? setBlock(g.set, cnt[g.set] || 0) : null,
-    cur ? h('div', { class: 'gi-cur' }, h('small', { class: 'muted' }, 'So với ', gname(cur), cur.plus ? ` +${cur.plus}` : '', ': '), h('small', { class: 'gi-diff' }, diffText(st, gstats(cur)))) : null);
+    cur ? h('div', { class: 'gi-cur' }, h('small', { class: 'muted' }, 'So với ', gname(cur), cur.plus ? ` +${cur.plus}` : '', ': '), h('small', { class: 'gi-diff' }, diffText(st, gstats(cur)))) : null,
+    powerRow, setLoss);
+  // Nút bán, phân rã ghi rõ thứ sẽ mất (cấp cường hoá, đồ bộ); món khoá thì ẩn hai nút này
+  const lost = [g.plus ? `+${g.plus}` : null, g.set ? 'đồ bộ' : null].filter(Boolean);
+  const lostTxt = lost.length ? ` (mất ${lost.join(', ')})` : '';
   const buttons = [];
   if (f.slot) buttons.push({ label: 'Tháo', value: 'off' });
   else if (can) buttons.push({ label: 'Mặc', kind: 'primary', value: 'on' });
   buttons.push({ label: 'Cường hoá', value: 'enh' });
-  if (!f.slot) buttons.push({ label: `Bán ${fmt(sellPrice(g))}`, value: 'sell' });
-  if (!f.slot && dg) buttons.push({ label: 'Phân rã', value: 'dis' });
-  const v = await modal({ body, buttons, dismissable: true });
+  if (!f.slot) buttons.push({ label: `Bán ${fmt(sellPrice(g))}${lostTxt}`, kind: 'act-sell', value: 'sell' });
+  if (!f.slot && dg) buttons.push({ label: `Phân rã${lostTxt}`, kind: 'act-dis', value: 'dis' });
+  const wait = modal({ body, buttons, dismissable: true });
+  const box = body.closest('.modal');
+  if (box) { box.classList.add('gi-modal'); box.classList.toggle('gi-locked', !!g.lock); }
+  const v = await wait;
+  if ((v === 'sell' || v === 'dis') && g.lock) return toast('Món này đang khoá');
   if (v === 'on' || v === 'off') {
     const r = equipItem(S, u);
     if (!r.ok) return toast(r.reason);
     persist(); haptic('success'); character(true);
   } else if (v === 'enh') {
-    enhSel = u; enhK = -1; enhTab = 'up'; enhanceScreen();
-  } else if (v === 'sell') {
-    const r = sellItem(S, u);
+    pickEnh(u); enhTab = 'up'; enhanceScreen();
+  } else if (v === 'sell' || v === 'dis') {
+    const r = removeGear(S, [u], v);
     if (!r.ok) return toast(r.reason);
-    persist(); haptic('success'); toast(`Đã bán ${gname(g)}`); character(true);
-  } else if (v === 'dis') {
-    const what = dg.mats.map((k) => `${dg.n} ${matName(k, dg.grade)}`).join(' và ');
-    const r = dismantle(S, u);
-    if (!r.ok) return toast(r.reason);
-    persist(); haptic('success'); toast(`Nhận ${what}`); character(true);
+    persist(); haptic('success'); character(true);
+    const what = v === 'sell' ? `Đã bán ${gname(g)} (+${fmt(r.coins)} bạc)` : `Phân rã ${gname(g)}: +${r.mats.map((m) => `${m.n} ${matName(m.k, m.grade)}`).join(', ')}`;
+    undoToast(what, () => undoRemove(S, r.undo), () => character(true));
   }
 }
 // Xem vật phẩm xếp chồng: thuốc, đá, bùa, Tẩy Tủy Đan

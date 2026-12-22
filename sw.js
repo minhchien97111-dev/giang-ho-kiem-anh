@@ -1,12 +1,20 @@
-// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.15.11, bản 0c34c3d29d6c, 408 tệp.
-// Mở lần đầu: tải sẵn mọi tệp. Có bản mới: chỉ tải các tệp đã đổi (so mã băm), tệp khác lấy lại từ bản cũ.
-// Khi chơi: mã (html, js, css) lấy bản mới nếu có mạng (chờ tối đa 3 giây), ảnh lấy từ máy.
-const VERSION = '0c34c3d29d6c';
-const CACHE = 'giang-ho-' + VERSION;
+// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.16.0, bản b716fe452017, 411 tệp.
+// Mỗi bản game là một bộ tệp trọn vẹn trong một kho riêng (theo mã bản): game luôn chạy toàn bộ tệp của MỘT bản,
+// không bao giờ trộn mã cũ với mã mới (trộn là treo ở "Đang tải…").
+// - Mở lần đầu: tải sẵn mọi tệp (6 tệp một lúc, hỏng thì thử lại), xong là dùng ngay.
+// - Có bản mới: bản mới tải các tệp đã đổi (so mã băm; tệp không đổi lấy lại từ bản cũ) rồi ĐỨNG CHỜ.
+//   Người chơi bấm nút "Có bản mới · Cập nhật" (js/update.js) thì bản mới mới thay bản cũ và trang tải lại.
+//   Tắt hẳn game rồi mở lại cũng được bản mới.
+// - Khi chơi: mọi tệp lấy từ kho của bản đang chạy; tệp nào lúc cài chưa tải được (chỉ có thể là ảnh, video) thì hỏi mạng rồi cất.
+// - Video giữ sáng màn hình (media/) trả đúng từng đoạn khi Safari xin theo đoạn (Range).
+const VERSION = 'b716fe452017';
+const PREFIX = 'ghka-';
+const CACHE = PREFIX + VERSION;
+const OLD = 'giang-ho-'; // tên kho của cách cũ (mã lấy từ mạng trước): gặp thì thay ngay, khỏi chờ bấm nút
 const FILES = {
   "./": 'ed26737903',
-  "css/battle.css": 'a88b08204c',
-  "css/style.css": '393f80f237',
+  "css/battle.css": '3f5991c49a',
+  "css/style.css": 'a67c63f146',
   "img/app/apple-touch-icon.png": 'a0fa11c79f',
   "img/app/icon-192.png": 'af913f5891',
   "img/app/icon-512.png": '0f1036a12b',
@@ -371,16 +379,16 @@ const FILES = {
   "img/yeu/u_hon.webp": 'b7bb655034',
   "img/yeu/xa_yeu.webp": '0d5f9eb029',
   "img/yeu/xuong_giap.webp": 'b5c4012511',
-  "js/achieve.js": 'ae64bb0d19',
+  "js/achieve.js": 'c154098309',
   "js/art/actor.js": '64c29b266c',
   "js/art/atlas.js": '0e5b964504',
-  "js/art/aura.js": 'c5698e4063',
-  "js/art/backdrops.js": '4912226cc9',
+  "js/art/aura.js": '6ff455dcd7',
+  "js/art/backdrops.js": '4c69d59b0f',
   "js/art/beasts.js": '352d2480b7',
-  "js/art/chars.js": 'fafe8d370d',
+  "js/art/chars.js": 'c5d72b7580',
   "js/art/draw.js": 'be5f0bd0ce',
   "js/art/fx.js": '0d6874b0b7',
-  "js/art/glow.js": '9c0398e665',
+  "js/art/glow.js": '2299c2118c',
   "js/art/hk.js": '9f206bc0a1',
   "js/art/hkWeapons.js": '5199b12cce',
   "js/art/icons.js": '6130aa101a',
@@ -389,55 +397,104 @@ const FILES = {
   "js/art/scenery.js": '6f0c5829dd',
   "js/art/screens.js": 'e269606e10',
   "js/art/skillfx.js": '04960cdad4',
-  "js/art/sprites.js": '0d41de52ac',
+  "js/art/sprites.js": 'e445d0ab3f',
   "js/art/weapons.js": '496c11faea',
+  "js/art/weather.js": '54eb43221c',
   "js/art/worldmap.js": '9bad41e70d',
-  "js/battle.js": 'e79a155fe0',
-  "js/battleView.js": 'cf773283de',
+  "js/battle.js": '314e6d5e84',
+  "js/battleView.js": '40723e5dda',
   "js/board.js": '120847c86b',
   "js/boltFrame.js": 'dcc6bfcc90',
   "js/bots.js": '51effe6fad',
-  "js/data.js": 'ee1322d8b8',
-  "js/explore.js": '3bd9eda62d',
-  "js/exploreBots.js": '29857bf15a',
-  "js/farm.js": '366bbc4270',
-  "js/level.js": 'd8649d00d2',
-  "js/main.js": '0398607754',
+  "js/data.js": 'f40f068a63',
+  "js/explore.js": 'a0dc1f3d94',
+  "js/exploreBots.js": '0b94741cb0',
+  "js/exploreExtras.js": '49fc7a47f6',
+  "js/farm.js": 'c71d67c434',
+  "js/level.js": 'e464193c57',
+  "js/main.js": 'caa5575c8e',
+  "js/mapEvents.js": '10448f92b5',
   "js/rng.js": 'ac7004acd1',
   "js/save.js": '121e43778b',
-  "js/state.js": '8614da1480',
+  "js/state.js": 'ead4982cea',
   "js/tg.js": '5186905c55',
   "js/ui.js": '6e3e8c0b31',
-  "js/update.js": '874665738e',
-  "js/version.js": '4bac9e9d0d',
+  "js/update.js": '544ec7eb8c',
+  "js/version.js": '91f1f64bcb',
   "manifest.webmanifest": '9a6dc9bc3b',
   "media/giu_sang.mp4": '96acfe6c4e',
 };
 const SCOPE = new URL(self.registration.scope);
 const keyOf = (path) => new URL(path + '?v=' + FILES[path], SCOPE).href;
+const isCode = (path) => path === './' || /\.(html|js|mjs|css|webmanifest|json)$/.test(path);
+const ours = (k) => k.startsWith(PREFIX) || k.startsWith(OLD);
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
+// tải một tệp, hỏng thì thử lại (tối đa 4 lần, chờ lâu dần); trả null nếu vẫn hỏng
+async function grab(path) {
+  for (let i = 0; i < 4; i++) {
+    try {
+      const res = await fetch(new Request(new URL(path, SCOPE), { cache: 'reload', credentials: 'same-origin' }));
+      if (res.status === 200) return res;
+      if (res.status === 404) return null;
+    } catch { /* mất mạng giữa chừng: thử lại */ }
+    await sleep(600 * 2 ** i);
+  }
+  return null;
+}
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    const old = await Promise.all((await caches.keys()).filter((k) => k.startsWith('giang-ho-') && k !== CACHE).map((k) => caches.open(k)));
-    await Promise.all(Object.keys(FILES).map(async (path) => {
-      const key = keyOf(path);
-      for (const c of old) { const r = await c.match(key); if (r) return cache.put(key, r); }
-      const res = await fetch(new Request(new URL(path, SCOPE), { cache: 'reload' }));
-      if (!res.ok) throw new Error('tải hỏng ' + path);
-      await cache.put(key, res);
-    }));
-    await self.skipWaiting();
+    const names = (await caches.keys()).filter((k) => ours(k) && k !== CACHE);
+    const old = await Promise.all(names.map((k) => caches.open(k)));
+    const todo = Object.keys(FILES);
+    const missing = [];
+    let next = 0;
+    const worker = async () => {
+      while (next < todo.length) {
+        const path = todo[next++];
+        const key = keyOf(path);
+        if (await cache.match(key)) continue; // lần cài trước dở dang đã có
+        let res = null;
+        for (const c of old) { res = await c.match(key); if (res) break; }
+        if (!res) res = await grab(path);
+        if (res) await cache.put(key, res);
+        else missing.push(path);
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
+    // thiếu mã thì không dùng bản này (game cũ vẫn chạy, lần sau thử cài lại, tệp đã tải giữ nguyên); thiếu ảnh thì chơi vẫn được
+    const code = missing.filter(isCode);
+    if (code.length) throw new Error('chưa tải được: ' + code.join(', '));
+    if (!self.registration.active || names.some((k) => k.startsWith(OLD))) await self.skipWaiting();
   })());
 });
+self.addEventListener('message', (e) => { if (e.data === 'skip-waiting') self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('giang-ho-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (ours(k) && k !== CACHE) await caches.delete(k);
+    await self.clients.claim();
+  })());
 });
-const isCode = (path) => path === './' || /\.(html|js|mjs|css|webmanifest|json)$/.test(path);
 function pathOf(url) {
   if (!url.pathname.startsWith(SCOPE.pathname)) return null;
   const p = url.pathname.slice(SCOPE.pathname.length);
   return p === '' || p === 'index.html' ? './' : decodeURIComponent(p);
+}
+// trả một đoạn của tệp khi trình duyệt xin theo đoạn (Safari làm vậy với video)
+async function ranged(req, res) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec((req.headers.get('range') || '').trim());
+  if (!m || res.status !== 200) return res;
+  const buf = await res.arrayBuffer();
+  const n = buf.byteLength;
+  let a = m[1] === '' ? n - Number(m[2] || 0) : Number(m[1]);
+  let b = m[1] === '' || m[2] === '' ? n - 1 : Math.min(n - 1, Number(m[2]));
+  a = Math.max(0, a);
+  if (a > b || a >= n) return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + n } });
+  return new Response(buf.slice(a, b + 1), {
+    status: 206,
+    headers: { 'Content-Type': res.headers.get('Content-Type') || 'video/mp4', 'Content-Range': 'bytes ' + a + '-' + b + '/' + n, 'Content-Length': String(b - a + 1), 'Accept-Ranges': 'bytes' },
+  });
 }
 self.addEventListener('fetch', (e) => {
   const req = e.request;
@@ -445,13 +502,15 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || url.origin !== location.origin) return;
   const path = req.mode === 'navigate' ? './' : pathOf(url);
   if (!path || !(path in FILES)) return; // version.json và tệp lạ: để trình duyệt tự hỏi mạng
-  e.respondWith(caches.open(CACHE).then(async (cache) => {
-    const hit = await cache.match(keyOf(path));
-    if (!isCode(path)) return hit || fetch(req);
-    // no-cache: hỏi lại máy chủ (chỉ tốn vài byte nếu tệp chưa đổi), không dùng bản trình duyệt giữ tạm 10 phút
-    const net = fetch(req.mode === 'navigate' ? SCOPE.href : req.url, { cache: 'no-cache', credentials: 'same-origin' });
-    if (!hit) return net;
-    const late = new Promise((ok) => setTimeout(() => ok(hit), 3000));
-    return Promise.race([net.then((r) => (r.ok ? r : hit)).catch(() => hit), late]);
-  }));
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const key = keyOf(path);
+    let res = await cache.match(key);
+    if (!res) {
+      // lúc cài chưa tải được tệp này: hỏi mạng (cả tệp), được thì cất cho lần sau
+      res = await fetch(new URL(path, SCOPE).href, { credentials: 'same-origin' });
+      if (res.status === 200) await cache.put(key, res.clone());
+    }
+    return req.headers.has('range') ? ranged(req, res) : res;
+  })());
 });

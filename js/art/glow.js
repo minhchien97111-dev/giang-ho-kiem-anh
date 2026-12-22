@@ -21,6 +21,7 @@ const RAINBOW = [[255, 80, 80], [255, 210, 60], [90, 220, 90], [70, 160, 255], [
 const rgb = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 const mixc = (c, d, t) => [c[0] + (d[0] - c[0]) * t, c[1] + (d[1] - c[1]) * t, c[2] + (d[2] - c[2]) * t];
 const rainbowAt = (u) => { const x = (((u % 1) + 1) % 1) * RAINBOW.length; const i = Math.floor(x); return mixc(RAINBOW[i], RAINBOW[(i + 1) % RAINBOW.length], x - i); };
+export const RAINBOW_RGB = RAINBOW; // năm màu gốc của dải ngũ sắc (aura.js dựng sẵn quầng sáng theo từng màu)
 
 // ---------- Mặt nạ ----------
 const masks = new Map(); // tên atlas -> { w: canvas vũ khí, k: canvas da } | 'loading' | 'none'
@@ -45,6 +46,7 @@ function mask(n) {
     const q = src.getContext('2d', { willReadFrequently: true });
     q.drawImage(img, 0, 0);
     const d = q.getImageData(0, 0, W, H);
+    free(src); // tấm tạm để đọc điểm ảnh: bỏ hẳn ngay
     const wd = new ImageData(W, H);
     const kd = new ImageData(W, H);
     for (let i = 0; i < d.data.length; i += 4) {
@@ -59,27 +61,45 @@ function mask(n) {
 }
 
 // ---------- Dựng các lớp tĩnh của một dáng ở một bậc ----------
-const built = new Map();
-function layers(p, img, tier) {
-  const key = `${p.vk.n}|${p.vk.pc}|${tier}`;
+// sc: độ phân giải lớp so với ảnh gốc. Trên bản đồ vũ khí vẽ chừng nửa cỡ ảnh gốc nên dựng nửa cỡ (ít hơn 4 lần điểm ảnh),
+// trong trận (vẽ to hơn) mới dựng đủ cỡ. Quầng sáng vốn nhoè nên dựng thêm nửa nữa. Toạ độ lưu lại (viền, hạt) vẫn theo ảnh gốc.
+const built = new Map(); // dáng|bậc|độ phân giải -> lớp (thứ tự: lâu không dùng ở đầu)
+let builtPx = 0;
+const BUILT_CAP = 8e6; // tổng điểm ảnh tối đa (~32 MB); quá thì bỏ lớp lâu không dùng
+const free = (c) => { if (c) { c.width = 0; c.height = 0; } };
+function dropBuilt(key) {
+  const L = built.get(key);
+  if (!L) return;
+  built.delete(key);
+  builtPx -= L.px;
+  free(L.tint); free(L.ring); free(L.halo);
+}
+function layers(p, img, tier, sc = 1) {
+  const key = `${p.vk.n}|${p.vk.pc}|${tier}|${sc}`;
   let L = built.get(key);
-  if (L) return L;
+  if (L) { if (L !== lastUsed) { built.delete(key); built.set(key, L); lastUsed = L; } return L; }
   const M = mask(p.vk.n);
   if (!M) return null;
   const T = GLOW_TIERS[tier];
-  const W = p.w + PAD * 2;
-  const H = p.h + PAD * 2;
+  const WS = p.w + PAD * 2; // cỡ theo điểm ảnh ảnh gốc
+  const HS = p.h + PAD * 2;
+  const W = Math.ceil(WS * sc); // cỡ tấm
+  const H = Math.ceil(HS * sc);
   const [ax0, ay0, ax1, ay1] = p.vk.axis;
   const X0 = ax0 + PAD; const Y0 = ay0 + PAD; const X1 = ax1 + PAD; const Y1 = ay1 + PAD;
-  const grad = (g, f) => { const gr = g.createLinearGradient(X0, Y0, X1, Y1); for (let i = 0; i <= 10; i++) gr.addColorStop(i / 10, f(i / 10)); return gr; };
+  const grad = (g, f, k = sc) => { const gr = g.createLinearGradient(X0 * k, Y0 * k, X1 * k, Y1 * k); for (let i = 0; i <= 10; i++) gr.addColorStop(i / 10, f(i / 10)); return gr; };
   const body = T.c ? () => rgb(T.c) : grad;
+  const at = (c, src, sx, sy, sw, sh) => c.getContext('2d').drawImage(src, sx, sy, sw, sh, PAD * sc, PAD * sc, sw * sc, sh * sc);
+  const tmp = []; // tấm tạm: dựng xong thì bỏ hẳn
+  const mk = (w, h) => { const c = canvas(w, h); tmp.push(c); return c; };
   // mặt nạ vũ khí của dáng (đặt lệch PAD)
-  const wm = canvas(W, H);
-  wm.getContext('2d').drawImage(M.w, p.ax, p.ay, p.w, p.h, PAD, PAD, p.w, p.h);
+  const wm = mk(W, H);
+  at(wm, M.w, p.ax, p.ay, p.w, p.h);
   // 1) thân vũ khí đổi màu, giữ sáng tối của nét vẽ
   const tint = canvas(W, H);
   let g = tint.getContext('2d');
-  g.drawImage(img, p.ax, p.ay, p.w, p.h, PAD, PAD, p.w, p.h);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, p.ax, p.ay, p.w, p.h, PAD * sc, PAD * sc, p.w * sc, p.h * sc);
   g.globalCompositeOperation = 'destination-in';
   g.drawImage(wm, 0, 0);
   g.globalCompositeOperation = 'color';
@@ -90,22 +110,22 @@ function layers(p, img, tier) {
   g.fillRect(0, 0, W, H);
   g.globalCompositeOperation = 'destination-in';
   g.drawImage(wm, 0, 0);
-  // 2) viền: nở mặt nạ ra T.w điểm ảnh, bỏ phần vũ khí và phần da (ngón tay cầm)
-  const grow = (r) => {
-    const c = canvas(W, H);
+  // 2) viền: nở mặt nạ ra T.w điểm ảnh (ảnh gốc), bỏ phần vũ khí và phần da (ngón tay cầm)
+  const grow = (r, keep = false) => {
+    const c = keep ? canvas(W, H) : mk(W, H);
     const q = c.getContext('2d');
     const steps = 16;
-    for (const rr of [r, r * 0.55]) for (let i = 0; i < steps; i++) { const a = (i / steps) * Math.PI * 2; q.drawImage(wm, Math.cos(a) * rr, Math.sin(a) * rr); }
+    for (const rr of [r * sc, r * sc * 0.55]) for (let i = 0; i < steps; i++) { const a = (i / steps) * Math.PI * 2; q.drawImage(wm, Math.cos(a) * rr, Math.sin(a) * rr); }
     q.drawImage(wm, 0, 0);
     return c;
   };
-  const ring = grow(T.w);
+  const ring = grow(T.w, true);
   g = ring.getContext('2d');
   g.globalCompositeOperation = 'destination-out';
   g.drawImage(wm, 0, 0);
-  g.drawImage(M.k, p.ax, p.ay, p.w, p.h, PAD, PAD, p.w, p.h);
+  g.drawImage(M.k, p.ax, p.ay, p.w, p.h, PAD * sc, PAD * sc, p.w * sc, p.h * sc);
   // đường vị trí quanh viền để đốm sáng chạy theo (thứ tự: dọc một bên rồi vòng về bên kia)
-  const path = ringPath(ring, X0, Y0, X1, Y1);
+  const path = ringPath(ring, X0 * sc, Y0 * sc, X1 * sc, Y1 * sc).map(([x, y]) => [x / sc, y / sc]);
   g.globalCompositeOperation = 'source-in';
   g.fillStyle = T.rc ? rgb(T.rc.map((v) => v * 0.78)) : grad(g, (u) => rgb(rainbowAt(u + 0.5).map((v) => v * 0.85)));
   g.fillRect(0, 0, W, H);
@@ -114,44 +134,52 @@ function layers(p, img, tier) {
   const cg = core.getContext('2d');
   cg.globalCompositeOperation = 'destination-out';
   cg.drawImage(wm, 0, 0);
-  cg.drawImage(M.k, p.ax, p.ay, p.w, p.h, PAD, PAD, p.w, p.h);
+  cg.drawImage(M.k, p.ax, p.ay, p.w, p.h, PAD * sc, PAD * sc, p.w * sc, p.h * sc);
   cg.globalCompositeOperation = 'source-in';
   cg.fillStyle = T.rc ? rgb(mixc(T.rc, [255, 255, 255], 0.55)) : '#ffffff';
   cg.fillRect(0, 0, W, H);
   g.globalCompositeOperation = 'source-over';
   g.drawImage(core, 0, 0);
-  // 3) quầng sáng: bóng mờ của mặt nạ (dùng shadowBlur cho chạy được cả trên iPhone)
-  const halo = canvas(W, H);
+  // 3) quầng sáng: bóng mờ của mặt nạ (dùng shadowBlur cho chạy được cả trên iPhone), dựng ở nửa độ phân giải
+  const hs = sc / 2;
+  const HW = Math.ceil(WS * hs);
+  const HH = Math.ceil(HS * hs);
+  const halo = canvas(HW, HH);
   g = halo.getContext('2d');
-  const blur = 7 + 11 * T.k;
-  const colorMask = canvas(W, H);
+  const blur = (7 + 11 * T.k) * hs;
+  const colorMask = grow(T.w);
   const q = colorMask.getContext('2d');
-  q.drawImage(grow(T.w), 0, 0);
   q.globalCompositeOperation = 'source-in';
   q.fillStyle = body(q, (u) => rgb(rainbowAt(u)));
   q.fillRect(0, 0, W, H);
   g.shadowColor = T.c ? rgb(T.c) : '#ffffff';
   g.shadowBlur = blur;
   g.shadowOffsetX = 4000;
-  g.drawImage(colorMask, -4000, 0);
+  g.drawImage(colorMask, -4000, 0, HW, HH);
   g.shadowBlur = blur * 0.45;
-  g.drawImage(colorMask, -4000, 0);
-  if (!T.c) { g.shadowColor = 'transparent'; g.globalCompositeOperation = 'source-atop'; g.globalAlpha = 0.85; g.fillStyle = grad(g, (u) => rgb(rainbowAt(u))); g.fillRect(0, 0, W, H); }
-  // điểm sinh hạt sáng: lấy ngẫu nhiên trong mặt nạ
+  g.drawImage(colorMask, -4000, 0, HW, HH);
+  if (!T.c) { g.shadowColor = 'transparent'; g.globalCompositeOperation = 'source-atop'; g.globalAlpha = 0.85; g.fillStyle = grad(g, (u) => rgb(rainbowAt(u)), hs); g.fillRect(0, 0, HW, HH); }
+  // điểm sinh hạt sáng: lấy ngẫu nhiên trong mặt nạ (toạ độ theo ảnh gốc)
   const seeds = [];
   if (T.pn) {
     const d = wm.getContext('2d').getImageData(0, 0, W, H).data;
     const pts = [];
-    for (let y = 0; y < H; y += 3) for (let x = 0; x < W; x += 3) if (d[(y * W + x) * 4 + 3] > 140) pts.push([x, y]);
+    const st = Math.max(1, Math.round(3 * sc));
+    for (let y = 0; y < H; y += st) for (let x = 0; x < W; x += st) if (d[(y * W + x) * 4 + 3] > 140) pts.push([x / sc, y / sc]);
     let s = 9301;
     const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
     for (let i = 0; i < T.pn && pts.length; i++) seeds.push({ p: pts[Math.floor(rnd() * pts.length)], ph: rnd(), sp: 0.7 + rnd() * 0.8, dx: (rnd() - 0.5) * 16, c: T.c ? null : RAINBOW[i % RAINBOW.length] });
   }
-  L = { tint, ring, halo, wm, path, seeds, W, H, X0, Y0, X1, Y1, T, tmp: canvas(W, H) };
+  for (const c of tmp) free(c);
+  const px = W * H * 2 + HW * HH;
+  L = { tint, ring, halo, path, seeds, W, H, WS, HS, X0, Y0, X1, Y1, T, sc, px };
   built.set(key, L);
-  if (built.size > 24) built.delete(built.keys().next().value);
+  lastUsed = L;
+  builtPx += px;
+  for (const k of built.keys()) { if (builtPx <= BUILT_CAP || built.size <= 1) break; if (k !== key) dropBuilt(k); }
   return L;
 }
+let lastUsed = null;
 // Lấy điểm ảnh của viền, xếp theo vòng: tham số u dọc trục, bên này 0..0.5, bên kia 0.5..1
 function ringPath(ring, X0, Y0, X1, Y1) {
   const W = ring.width;
@@ -179,19 +207,34 @@ const idle = (f) => (typeof requestIdleCallback === 'function' ? requestIdleCall
 function pump() {
   const job = queue.shift();
   if (!job) { pumping = false; return; }
-  const [p, img, tier, tries] = job;
-  if (!layers(p, img, tier) && tries < 40) queue.push([p, img, tier, tries + 1]); // mặt nạ chưa tải xong thì đợi lượt sau
+  const [p, img, tier, sc, tries] = job;
+  if (!layers(p, img, tier, sc) && tries < 40) queue.push([p, img, tier, sc, tries + 1]); // mặt nạ chưa tải xong thì đợi lượt sau
   idle(pump);
 }
-export function warmGlow(parts, tier) {
-  for (const p of parts) if (p && p.vk) queue.push([p, p.s.lv[0], tier, 0]);
+// sc: độ phân giải sẽ dùng (xem glowScale)
+export function warmGlow(parts, tier, sc = 1) {
+  for (const p of parts) if (p && p.vk) queue.push([p, p.s.lv[0], tier, sc, 0]);
   if (!pumping && queue.length) { pumping = true; idle(pump); }
 }
+// Độ phân giải lớp sáng theo cỡ vẽ trên màn (e: điểm ảnh màn hình cho 1 điểm ảnh ảnh gốc)
+export const glowScale = (e) => (e > 0.6 ? 1 : 0.5);
 
 // ---------- Vẽ mỗi khung hình ----------
+// tấm phụ dùng chung cho vệt sáng chạy dọc vũ khí (chỉ nở ra, không tạo mới mỗi khung)
+let sheenC = null;
+function sheenSheet(w, h) {
+  if (!sheenC) sheenC = canvas(w, h);
+  if (sheenC.width < w || sheenC.height < h) { sheenC.width = Math.max(sheenC.width, w); sheenC.height = Math.max(sheenC.height, h); }
+  const q = sheenC.getContext('2d');
+  q.globalCompositeOperation = 'source-over';
+  q.globalAlpha = 1;
+  q.clearRect(0, 0, w, h);
+  return q;
+}
 // g đang ở hệ toạ độ của bộ phận: góc trái trên của hình nằm tại (ox, oy). G: { tier, t }
 export function drawWeaponGlow(g, p, img, ox, oy, G) {
-  const L = layers(p, img, G.tier);
+  const m0 = g.getTransform();
+  const L = layers(p, img, G.tier, glowScale(Math.hypot(m0.a, m0.b)));
   if (!L) return;
   const { T } = L;
   const t = G.t;
@@ -202,7 +245,7 @@ export function drawWeaponGlow(g, p, img, ox, oy, G) {
   // quầng sáng cộng màu
   g.globalCompositeOperation = 'lighter';
   g.globalAlpha = Math.min(1, (0.32 + 0.42 * T.k) * (0.75 + 0.35 * breath));
-  g.drawImage(L.halo, x, y);
+  g.drawImage(L.halo, x, y, L.WS, L.HS);
   if (G.tier >= 8) {
     // hào quang lửa vàng: quầng sáng bốc lên theo chiều thẳng đứng của thế giới, dù vũ khí đang nghiêng
     const m = g.getTransform().inverse();
@@ -216,33 +259,36 @@ export function drawWeaponGlow(g, p, img, ox, oy, G) {
       const fl = 0.75 + 0.25 * Math.sin(t * 9 + k * 1.7);
       const sw = Math.sin(t * 5.3 + k * 2.1) * k * 0.6;
       g.globalAlpha = 0.34 * (1 - k / 6) * fl;
-      g.drawImage(L.halo, x + ux * k + uy * sw * 0.3, y + uy * k - ux * sw * 0.3);
+      g.drawImage(L.halo, x + ux * k + uy * sw * 0.3, y + uy * k - ux * sw * 0.3, L.WS, L.HS);
     }
   }
   // thân đổi màu
   g.globalCompositeOperation = 'source-over';
   g.globalAlpha = Math.min(1, 0.6 + 0.38 * T.k);
-  g.drawImage(L.tint, x, y);
-  // vệt sáng chạy dọc vũ khí, 1,6 giây một lượt
+  g.drawImage(L.tint, x, y, L.WS, L.HS);
+  // vệt sáng chạy dọc vũ khí, 1,6 giây một lượt (cắt theo hình thân vũ khí, trên tấm phụ dùng chung)
   const u = ((t / 1.6) % 1) * 1.6 - 0.3;
-  const q = L.tmp.getContext('2d');
-  q.globalCompositeOperation = 'copy';
-  q.drawImage(L.wm, 0, 0);
-  q.globalCompositeOperation = 'source-in';
-  const gr = q.createLinearGradient(L.X0, L.Y0, L.X1, L.Y1);
   const a = Math.max(0, u - 0.12); const b = Math.min(1, u + 0.12);
-  gr.addColorStop(0, 'rgba(255,255,255,0)');
-  if (b > 0 && a < 1) { gr.addColorStop(Math.max(0, Math.min(1, a)), 'rgba(255,255,255,0)'); gr.addColorStop(Math.max(0, Math.min(1, u)), 'rgba(255,255,255,0.95)'); gr.addColorStop(Math.max(0, Math.min(1, b)), 'rgba(255,255,255,0)'); }
-  gr.addColorStop(1, 'rgba(255,255,255,0)');
-  q.fillStyle = gr;
-  q.fillRect(0, 0, L.W, L.H);
-  g.globalCompositeOperation = 'lighter';
-  g.globalAlpha = 0.45 + 0.35 * Math.min(1, T.k);
-  g.drawImage(L.tmp, x, y);
+  if (b > 0 && a < 1) {
+    const q = sheenSheet(L.W, L.H);
+    q.drawImage(L.tint, 0, 0);
+    q.globalCompositeOperation = 'source-in';
+    const k = L.sc;
+    const gr = q.createLinearGradient(L.X0 * k, L.Y0 * k, L.X1 * k, L.Y1 * k);
+    gr.addColorStop(0, 'rgba(255,255,255,0)');
+    gr.addColorStop(Math.max(0, Math.min(1, a)), 'rgba(255,255,255,0)'); gr.addColorStop(Math.max(0, Math.min(1, u)), 'rgba(255,255,255,0.95)'); gr.addColorStop(Math.max(0, Math.min(1, b)), 'rgba(255,255,255,0)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    q.fillStyle = gr;
+    q.fillRect(0, 0, L.W, L.H);
+    q.globalCompositeOperation = 'source-over';
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = 0.45 + 0.35 * Math.min(1, T.k);
+    g.drawImage(q.canvas, 0, 0, L.W, L.H, x, y, L.WS, L.HS);
+  }
   // viền màu, thở nhẹ
   g.globalCompositeOperation = 'source-over';
   g.globalAlpha = 0.8 + 0.2 * breath;
-  g.drawImage(L.ring, x, y);
+  g.drawImage(L.ring, x, y, L.WS, L.HS);
   // đốm sáng chạy vòng quanh viền
   g.globalCompositeOperation = 'lighter';
   const P = L.path;

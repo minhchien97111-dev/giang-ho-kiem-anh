@@ -1,6 +1,6 @@
 // Trạng thái người chơi: tạo nhân vật, chỉ số, trang bị, phần thưởng. Không đụng DOM.
 import {
-  SAVE_VERSION, CLASSES, BASE_CRIT, ITEMS, SKILL_UNLOCK_LEVELS, MAX_LEVEL, MAX_CONSUMABLE, TERRITORIES,
+  SAVE_VERSION, CLASSES, BASE_CRIT, ITEMS, SKILL_UNLOCK_LEVELS, MAX_LEVEL, HERO_MAX_LEVEL, MAX_CONSUMABLE, TERRITORIES, stoneGrade,
   MAX_ENH, MAX_STONE, ENH_SLOTS, ENH_STONES, CHARMS, MERGE_N, MERGE_RATE, SLOTS, ATTRS, POINTS_PER_LEVEL, CRIT_CAP, GEAR_LEVELS, isGear,
   RARITY, CRAFT_ODDS, DROP_ODDS, CHAMP_DROP_ODDS, SET_ODDS, SETS, SET_KEYS, MAT_KEYS, MAT_GRADES, craftCost, dismantleGain, rollRarity,
   xpToNext, statsForLevel, titleFor, enhStats, enhCoins, enhChance, enhFloor, protectTier, transferTier, stoneFor, mergeCoins, chestReward,
@@ -37,11 +37,13 @@ export function newGame(name, classId, look = 0) {
     consumables: { thuoc: 2, ruou: 0 },
     progress: {},                     // territoryId -> 0 chưa đánh, 1 đã mở cổng trại, 3 đã bình định
     maps: {},                         // territoryId -> { gate: bool, chests: [id...] }
-    arena: { wins: 0, losses: 0 },
+    arena: { wins: 0, losses: 0, seed: 1, free: true }, // seed: bộ đối thủ đấu cược đang hiện; free: còn lượt đổi đối thủ miễn phí
     ladder: { rank: LADDER_SIZE + 1, best: LADDER_SIZE + 1 }, // hạng trên bảng Lôi đài (101: chưa vào bảng)
     tower: { best: 0 },               // tầng cao nhất đã vượt ở Thông Thiên Tháp
     ach: { done: [], got: [] },       // thành tựu đã đạt / đã nhận thưởng
     bots: {},                         // nhân vật máy trên bản đồ: id -> { lv, xp, p: cấp cường hoá 6 món } (bots.js)
+    bestiary: {},                     // Yêu thú phổ: tên quái -> { n: số con đã hạ, c: số con tinh anh, claimed: số mốc đã nhận, grade: cấp đá thưởng }
+    sold: [],                         // 5 món bán gần nhất để mua lại ở Chợ: [{ g: món, p: giá đã bán }], mới nhất trước
     // champs: quái tinh anh đã hạ; crits: đòn chí mạng; maxCombo: liên hoàn dài nhất (số đợt ăn); bigGroup: bộ to nhất; bestQ: phẩm đồ chế tốt nhất
     stats: { battles: 0, wins: 0, champs: 0, crits: 0, maxCombo: 0, bigGroup: 0, bestQ: -1 },
     settings: { haptics: true, fast2: false },
@@ -137,13 +139,17 @@ export function totalStats(s) {
   st.atk *= 1 + sb.atkP;
   st.def *= 1 + sb.defP;
   st.hp *= 1 + sb.hpP;
+  for (const [k, m] of Object.entries(c.mult || {})) st[k] *= m; // hệ số riêng của hệ (data.js CLASSES.mult)
   for (const k of ['hp', 'atk', 'def', 'acc', 'eva']) st[k] = Math.round(st[k]);
+  // chí mạng vượt trần không phí: mỗi 1% dư thành 1% sát thương chí mạng (Lôi về cuối game)
+  st.critDmg = Math.max(0, Math.round((st.crit - CRIT_CAP) * 1000) / 1000);
   st.crit = Math.min(CRIT_CAP, Math.round(st.crit * 1000) / 1000);
   return { ...st, attr, coinMult: 1, xpMult: 1 };
 }
 
-// Lực chiến của nhân vật (xem combatPower)
-export const powerOf = (s) => combatPower(totalStats(s), s.level);
+// Lực chiến của nhân vật (xem combatPower). Qua cấp 100 vẫn so với quân địch cấp 100 (nội dung dừng ở 100),
+// nên hằng số giảm sát thương tính theo cấp 100: lên cấp luôn làm Lực chiến tăng.
+export const powerOf = (s) => combatPower(totalStats(s), Math.min(s.level, MAX_LEVEL));
 // Mức cường hoá của nhân vật mẫu theo cấp (người chơi chăm cường hoá vừa phải)
 export const refPlus = (level) => Math.min(MAX_ENH, Math.floor(level / 8) + 1);
 // Nhân vật mẫu cùng hệ để tính Lực chiến đề nghị: đúng cấp, cộng điểm nhanh, đủ 6 món bậc cao nhất mặc được,
@@ -164,7 +170,7 @@ export function playerSpec(s) {
   const c = CLASSES[s.classId];
   return {
     name: s.name, element: c.element, level: s.level,
-    hp: t.hp, atk: t.atk, def: t.def, acc: t.acc, eva: t.eva, crit: t.crit, energy: 0,
+    hp: t.hp, atk: t.atk, def: t.def, acc: t.acc, eva: t.eva, crit: t.crit, critDmg: t.critDmg, energy: 0,
     skills: unlockedSkills(s), passive: c.passive, smart: 2, // nút Tự đánh của ta cũng tính trước như quân khôn
   };
 }
@@ -199,18 +205,42 @@ export function resetPoints(s) {
   return { ok: true, back: spent };
 }
 
-// Cộng kinh nghiệm, trả về số cấp vừa lên
+// Cộng kinh nghiệm, trả về số cấp vừa lên. Qua cấp 100 vẫn lên tiếp (kinh nghiệm cần tăng vọt, xem xpToNext),
+// chỉ dừng ở trần HERO_MAX_LEVEL.
 export function addXp(s, amount) {
-  if (s.level >= MAX_LEVEL) return 0;
-  s.xp += amount;
+  if (!(Number.isFinite(s.xp) && s.xp >= 0)) s.xp = 0;
+  if (s.level >= HERO_MAX_LEVEL) { s.xp = 0; return 0; }
+  s.xp += Math.max(0, Math.floor(+amount || 0));
   let ups = 0;
-  while (s.level < MAX_LEVEL && s.xp >= xpToNext(s.level)) {
+  while (s.level < HERO_MAX_LEVEL && s.xp >= xpToNext(s.level)) {
     s.xp -= xpToNext(s.level);
     s.level++;
     ups++;
   }
-  if (s.level >= MAX_LEVEL) s.xp = 0;
+  if (s.level >= HERO_MAX_LEVEL) s.xp = 0;
   return ups;
+}
+// Tiến độ kinh nghiệm để hiện thanh: { need, pct (0..100), max: đã tới trần }
+export function xpProgress(s) {
+  if (s.level >= HERO_MAX_LEVEL) return { need: 0, pct: 100, max: true };
+  const need = xpToNext(s.level);
+  return { need, pct: Math.max(0, Math.min(100, ((s.xp || 0) / need) * 100)), max: false };
+}
+
+// ---- Yêu thú phổ: đếm số quái từng loại đã hạ (theo tên; bản tinh anh tính chung tên, đếm riêng thêm) ----
+// Mốc thưởng: [số con đã hạ, số viên đá]. Chỉ thưởng đá (không bao giờ có bùa), cấp đá theo vùng loài đó sống.
+// Cả 4 mốc của một loài được 37 viên, cỡ 7% số đá chính loài đó rơi ra trong 1000 trận: thưởng thêm cho vui, không lấn át đá rơi.
+export const BEAST_MILESTONES = [[10, 2], [100, 5], [500, 10], [1000, 20]];
+// grade: cấp đá thưởng mốc = cấp đá của vùng cao nhất đã hạ loài này (tháp: cấp đá của tầng)
+export function recordKill(s, enemy, grade) {
+  const name = enemy && typeof enemy.name === 'string' ? enemy.name.slice(0, 40) : '';
+  if (!name) return null;
+  if (!s.bestiary || typeof s.bestiary !== 'object') s.bestiary = {};
+  const b = s.bestiary[name] || (s.bestiary[name] = { n: 0, c: 0, claimed: 0, grade: 1 });
+  b.n++;
+  if (enemy.champ) b.c++;
+  b.grade = Math.max(b.grade || 1, Math.max(1, Math.min(MAX_STONE, grade | 0)));
+  return b;
 }
 
 export function mapState(s, tIndex) {
@@ -311,6 +341,9 @@ export function applyBattleResult(s, battle, ctx, rng) {
       r.conquered = true;
     }
   }
+  // Yêu thú phổ: quái trên bản đồ (mọi loại, kể cả phó tướng, chủ tướng) và quân giữ tháp
+  if (win && ctx.kind === 'campaign') recordKill(s, ctx.enemy, stoneGrade(ctx.tIndex | 0));
+  if (win && ctx.kind === 'tower' && ctx.floor) recordKill(s, ctx.enemy, towerReward(ctx.floor).stones.grade);
   s.stats.battles++;
   if (win) s.stats.wins++;
   if (win && ctx.enemy.champ) s.stats.champs = (s.stats.champs || 0) + 1;
@@ -332,6 +365,9 @@ export function ladderTargets(s) {
   for (let r = s.ladder.rank - 1; r >= Math.max(1, s.ladder.rank - LADDER_REACH); r--) out.push(r);
   return out;
 }
+
+// Bậc của quân Lôi đài (tiền, kinh nghiệm mỗi ô): cùng công thức với bảng xếp hạng và tháp (cấp / 9)
+export const foeTier = (level) => Math.min(11, Math.floor(Math.max(1, level) / 9));
 
 export function placeArenaStake(s, stake) {
   if (s.coins < stake) return false;
@@ -365,14 +401,120 @@ export function sellPrice(g) {
   return Math.floor(spent * 0.4);
 }
 
+export const SOLD_KEEP = 5; // số món bán gần nhất còn mua lại được ở Chợ
+function rememberSold(s, g, p) {
+  if (!Array.isArray(s.sold)) s.sold = [];
+  s.sold.unshift({ g, p });
+  s.sold.length = Math.min(s.sold.length, SOLD_KEEP);
+}
 export function sellItem(s, u) {
+  const r = removeGear(s, [u], 'sell');
+  return r.ok ? { ok: true, coins: r.coins, undo: r.undo } : r;
+}
+// Mua lại món đã bán (giá bằng giá đã bán)
+export function buyBack(s, i) {
+  const e = Array.isArray(s.sold) ? s.sold[i] : null;
+  if (!e) return { ok: false, reason: 'Không có món này' };
+  if (s.coins < e.p) return { ok: false, reason: 'Không đủ bạc' };
+  s.coins -= e.p;
+  s.sold.splice(i, 1);
+  if (findGear(s, e.g.u)) e.g.u = s.nextU++;
+  s.gear.push(e.g);
+  s.updated = Date.now();
+  return { ok: true, gear: e.g };
+}
+// Khoá / mở khoá một món: món khoá không bán, không phân rã được và không bị Dọn túi
+export function toggleLock(s, u) {
   const f = findGear(s, u);
-  if (!f) return { ok: false, reason: 'Không có món này' };
-  if (f.slot) return { ok: false, reason: 'Hãy tháo ra trước khi bán' };
-  s.coins += sellPrice(f.it);
-  s.gear.splice(f.index, 1);
+  if (!f) return false;
+  if (f.it.lock) delete f.it.lock; else f.it.lock = true;
+  s.updated = Date.now();
+  return !!f.it.lock;
+}
+
+// Bán hoặc phân rã một loạt món trong túi. mode: 'sell' | 'dis' (đồ cấp 1 không phân rã được thì bán).
+// Trả về { ok, sold: [món], dis: [món], coins, mats: [{ k, grade, n }], undo } — undo dùng cho undoRemove.
+export function removeGear(s, us, mode = 'sell') {
+  const picked = [];
+  for (const u of us) {
+    const f = findGear(s, u);
+    if (!f) return { ok: false, reason: 'Không có món này' };
+    if (f.slot) return { ok: false, reason: mode === 'sell' ? 'Hãy tháo ra trước khi bán' : 'Hãy tháo ra trước khi phân rã' };
+    if (f.it.lock) return { ok: false, reason: 'Món này đang khoá' };
+    picked.push(f.it);
+  }
+  if (mode === 'dis' && picked.length === 1 && !dismantleGain(picked[0])) return { ok: false, reason: 'Đồ cấp 1 không phân rã được, hãy bán' };
+  if (!picked.length) return { ok: false, reason: 'Không có món nào' };
+  const undo = { items: picked.map((g) => ({ g, index: s.gear.indexOf(g) })), coins: 0, mats: [], soldBefore: (s.sold || []).slice() };
+  const out = { ok: true, sold: [], dis: [], coins: 0, mats: [], undo };
+  const mats = {};
+  for (const g of picked) {
+    const gain = mode === 'dis' ? dismantleGain(g) : null;
+    if (gain) {
+      for (const k of gain.mats) { addMats(s, k, gain.grade, gain.n); const key = `${k}:${gain.grade}`; mats[key] = (mats[key] || 0) + gain.n; }
+      out.dis.push(g);
+    } else {
+      const p = sellPrice(g);
+      s.coins += p;
+      out.coins += p;
+      rememberSold(s, g, p);
+      out.sold.push(g);
+    }
+    s.gear.splice(s.gear.indexOf(g), 1);
+  }
+  out.mats = Object.entries(mats).map(([key, n]) => { const [k, grade] = key.split(':'); return { k, grade: +grade, n }; });
+  undo.coins = out.coins;
+  undo.mats = out.mats;
+  s.updated = Date.now();
+  return out;
+}
+// Hoàn tác removeGear: trả món về đúng chỗ cũ trong túi, trừ lại bạc và nguyên liệu đã nhận.
+// Không được nếu bạc hoặc nguyên liệu đó đã tiêu mất.
+export function undoRemove(s, undo) {
+  if (!undo || !undo.items) return { ok: false, reason: 'Không còn gì để hoàn tác' };
+  if (s.coins < undo.coins) return { ok: false, reason: 'Bạc nhận được đã tiêu mất, không hoàn tác được' };
+  if (undo.mats.some((m) => (s.mats[m.k]?.[m.grade] || 0) < m.n)) return { ok: false, reason: 'Nguyên liệu nhận được đã dùng mất, không hoàn tác được' };
+  if (undo.items.some(({ g }) => findGear(s, g.u))) return { ok: false, reason: 'Đã hoàn tác rồi' };
+  s.coins -= undo.coins;
+  for (const m of undo.mats) s.mats[m.k][m.grade] -= m.n;
+  for (const { g, index } of [...undo.items].sort((a, b) => a.index - b.index)) s.gear.splice(Math.min(Math.max(0, index), s.gear.length), 0, g);
+  const back = new Set(undo.items.map(({ g }) => g));
+  s.sold = (undo.soldBefore || []).filter((e) => !back.has(e.g)).slice(0, SOLD_KEEP);
+  undo.items = null;
   s.updated = Date.now();
   return { ok: true };
+}
+
+// Lực chiến nếu mặc món u (món đang mặc cùng ô về túi). Tính trên bản sao, save không đổi.
+export function powerIfEquipped(s, u) {
+  const f = findGear(s, u);
+  if (!f || f.slot) return powerOf(s);
+  const t = { ...s, equip: { ...s.equip, [ITEMS[f.it.id].slot]: f.it } };
+  return powerOf(t);
+}
+// Dòng ẩn của bộ sẽ mất nếu mặc món u: [{ set, n: số món còn lại, lost: [4|6] }]
+export function setLossIfEquipped(s, u) {
+  const f = findGear(s, u);
+  if (!f || f.slot) return [];
+  const cur = s.equip[ITEMS[f.it.id].slot];
+  if (!cur || !cur.set || cur.set === f.it.set) return [];
+  const n = setCounts(s)[cur.set] || 0;
+  const lost = [6, 4].filter((m) => n >= m && n - 1 < m);
+  return lost.length ? [{ set: cur.set, n: n - 1, lost }] : [];
+}
+// Đồ thừa để Dọn túi: món trong túi chưa khoá, +0, không thuộc bộ, mà kém hơn rõ món đang mặc cùng ô
+// (bậc thấp hơn, hoặc cùng bậc mà phẩm thấp hơn) và mặc vào cũng không tăng Lực chiến.
+export function junkGear(s) {
+  const p0 = powerOf(s);
+  return s.gear.filter((g) => {
+    if (g.lock || g.plus > 0 || g.set) return false;
+    const it = ITEMS[g.id];
+    const cur = s.equip[it.slot];
+    if (!cur) return false;
+    const ct = ITEMS[cur.id].t;
+    const worse = it.t < ct || (it.t === ct && (g.q || 0) < (cur.q || 0));
+    return worse && powerIfEquipped(s, g.u) <= p0;
+  });
 }
 
 // Mặc món trong túi (món cũ cùng ô về túi), hoặc tháo món đang mặc
@@ -423,14 +565,9 @@ export function craft(s, slot, t, rng) {
 }
 export function dismantle(s, u) {
   const f = findGear(s, u);
-  if (!f) return { ok: false, reason: 'Không có món này' };
-  if (f.slot) return { ok: false, reason: 'Hãy tháo ra trước khi phân rã' };
-  const gain = dismantleGain(f.it);
-  if (!gain) return { ok: false, reason: 'Đồ cấp 1 không phân rã được, hãy bán' };
-  for (const k of gain.mats) addMats(s, k, gain.grade, gain.n);
-  s.gear.splice(f.index, 1);
-  s.updated = Date.now();
-  return { ok: true, gain };
+  const gain = f ? dismantleGain(f.it) : null;
+  const r = removeGear(s, [u], 'dis');
+  return r.ok ? { ok: true, gain, undo: r.undo } : r;
 }
 
 // ---- Đá & bùa ----
@@ -439,11 +576,20 @@ export function addStones(s, grade, n) {
   s.stones[g] = (s.stones[g] || 0) + n;
 }
 export const totalStones = (s) => s.stones.reduce((a, b) => a + (b || 0), 0);
-// Số đá dùng được khi lên +n: đá đúng cấp hoặc cấp cao hơn
-export function stonesFor(s, n) {
+// Số đá dùng được khi lên +n: chỉ đá đúng cấp; high: người chơi bật "Dùng cả đá cấp cao" thì tính cả đá cấp cao hơn
+export function stonesFor(s, n, high = false) {
+  const g0 = stoneFor(n);
   let k = 0;
-  for (let g = stoneFor(n); g <= MAX_STONE; g++) k += s.stones[g] || 0;
+  for (let g = g0; g <= (high ? MAX_STONE : g0); g++) k += s.stones[g] || 0;
   return k;
+}
+// Các viên đá sẽ bị trừ khi đặt k viên lên +n: đá đúng cấp trước, (nếu được phép) thiếu thì lấy cấp cao hơn, thấp nhất trước.
+// Trả về mảng cấp đá, mỗi phần tử một viên.
+export function stonePlan(s, n, k, high = false) {
+  const g0 = stoneFor(n);
+  const out = [];
+  for (let g = g0; g <= (high ? MAX_STONE : g0) && out.length < k; g++) for (let i = 0; i < (s.stones[g] || 0) && out.length < k; i++) out.push(g);
+  return out;
 }
 // Hợp đá: times lần, mỗi lần 2 viên cấp g (và bạc) thành 1 viên cấp g+1 với tỉ lệ MERGE_RATE[g]; xịt thì mất cả 2 viên
 export function mergeStones(s, g, times = 1, rng = Math.random) {
@@ -467,24 +613,36 @@ export function buyCharm(s, id, qty = 1) {
   s.updated = Date.now();
   return { ok: true };
 }
-// Bùa rẻ nhất trong túi dùng được (kind: protect | transfer) cho bậc cần
+// Bùa đúng bậc cần (kind: protect | transfer). Chỉ tự dùng bùa đúng bậc; bùa bậc cao hơn phải do người chơi tự chọn
+// (xem usableCharms). Trả về id nếu trong túi có, ngược lại null.
 export function bestCharm(s, kind, tier) {
-  let best = null;
-  for (const [id, c] of Object.entries(CHARMS)) if (c.kind === kind && c.tier >= tier && (s.charms[id] || 0) > 0 && (!best || c.tier < CHARMS[best].tier)) best = id;
-  return best;
+  const id = charmOf(kind, tier);
+  return id && (s.charms[id] || 0) > 0 ? id : null;
 }
+// Id bùa đúng bậc (có hay không có trong túi)
+export const charmOf = (kind, tier) => Object.keys(CHARMS).find((id) => CHARMS[id].kind === kind && CHARMS[id].tier === tier) || null;
+// Các bùa trong túi dùng được cho bậc cần (đúng bậc trước, rồi bậc cao dần)
+export const usableCharms = (s, kind, tier) => Object.keys(CHARMS)
+  .filter((id) => CHARMS[id].kind === kind && CHARMS[id].tier >= tier && (s.charms[id] || 0) > 0)
+  .sort((a, b) => CHARMS[a].tier - CHARMS[b].tier);
 
 // ---- Cường hoá ----
-// Kiểm tra một lần cường hoá: k viên đá, charm: id bùa bảo hộ hoặc null
-export function enhanceCheck(s, u, k, charm = null) {
+// Kiểm tra một lần cường hoá: k viên đá, charm: id bùa bảo hộ hoặc null; high: cho dùng cả đá cấp cao hơn
+// have: số đá dùng được (theo high), exact: số đá đúng cấp, higher: số đá cấp cao hơn đang có
+export function enhanceCheck(s, u, k, charm = null, high = false) {
   const f = findGear(s, u);
   if (!f) return { ok: false, reason: 'Không có món này' };
   const plus = f.it.plus;
   if (plus >= MAX_ENH) return { ok: false, reason: 'Đã cường hoá tối đa', plus };
   const n = plus + 1;
-  const out = { ok: true, plus, n, grade: stoneFor(n), k, full: ENH_STONES[n], have: stonesFor(s, n), coins: enhCoins(n), chance: enhChance(n, k), need: protectTier(plus), fall: enhFloor(plus), charm };
-  if (k < 1) return { ...out, ok: false, reason: 'Hãy đặt đá vào' };
+  const exact = stonesFor(s, n);
+  const out = {
+    ok: true, plus, n, grade: stoneFor(n), k, full: ENH_STONES[n], have: stonesFor(s, n, high), exact, higher: stonesFor(s, n, true) - exact, high,
+    coins: enhCoins(n), chance: enhChance(n, k), need: protectTier(plus), fall: enhFloor(plus), charm,
+  };
   if (k > ENH_SLOTS) return { ...out, ok: false, reason: `Tối đa ${ENH_SLOTS} viên` };
+  if (!out.have) return { ...out, ok: false, empty: true, reason: `Hết đá ${out.grade}` };
+  if (k < 1) return { ...out, ok: false, reason: 'Hãy đặt đá vào' };
   if (k > out.have) return { ...out, ok: false, reason: `Không đủ đá ${out.grade}` };
   if (s.coins < out.coins) return { ...out, ok: false, reason: 'Không đủ bạc' };
   if (charm) {
@@ -495,22 +653,23 @@ export function enhanceCheck(s, u, k, charm = null) {
   }
   return out;
 }
-// Cường hoá một lần. Trả về { ok, success, from, to, kept (bùa giữ cấp), chance }
-export function enhance(s, u, k, charm, rng) {
-  const c = enhanceCheck(s, u, k, charm);
+// Cường hoá một lần. Trả về { ok, success, from, to, kept (bùa giữ cấp), chance, used: { cấp đá: số viên } }
+export function enhance(s, u, k, charm, rng, high = false) {
+  const c = enhanceCheck(s, u, k, charm, high);
   if (!c.ok) return c;
-  let left = k; // trừ đá cấp thấp nhất dùng được trước
-  for (let g = c.grade; g <= MAX_STONE && left > 0; g++) { const use = Math.min(left, s.stones[g] || 0); s.stones[g] -= use; left -= use; }
+  const used = {};
+  for (const g of stonePlan(s, c.n, k, high)) { s.stones[g]--; used[g] = (used[g] || 0) + 1; } // đúng cấp trước, thấp nhất trước
   s.coins -= c.coins;
   if (charm) s.charms[charm]--;
   const success = rng() * 100 < c.chance;
   const to = success ? c.n : charm ? c.plus : c.fall;
   findGear(s, u).it.plus = to;
   s.updated = Date.now();
-  return { ok: true, success, from: c.plus, to, kept: !success && !!charm, chance: c.chance };
+  return { ok: true, success, from: c.plus, to, kept: !success && !!charm, chance: c.chance, used };
 }
 // Chuyển cấp: món from về +0, món to nhận cấp của from. Cần cùng loại và bùa chuyển cấp đủ bậc.
-export function transferCheck(s, fromU, toU) {
+// Tự dùng bùa đúng bậc; pick: bùa bậc cao hơn do người chơi tự chọn.
+export function transferCheck(s, fromU, toU, pick = null) {
   const a = findGear(s, fromU);
   const b = findGear(s, toU);
   if (!a || !b || fromU === toU) return { ok: false, reason: 'Chọn hai món khác nhau' };
@@ -518,12 +677,13 @@ export function transferCheck(s, fromU, toU) {
   const plus = a.it.plus;
   if (plus <= b.it.plus) return { ok: false, reason: 'Món nhận phải có cấp thấp hơn' };
   const tier = transferTier(plus);
-  const charm = bestCharm(s, 'transfer', tier);
-  if (!charm) return { ok: false, reason: `Cần ${Object.values(CHARMS).find((c) => c.kind === 'transfer' && c.tier === tier).name}`, tier };
+  const ok = (id) => id && CHARMS[id] && CHARMS[id].kind === 'transfer' && CHARMS[id].tier >= tier && (s.charms[id] || 0) > 0;
+  const charm = ok(pick) ? pick : bestCharm(s, 'transfer', tier);
+  if (!charm) return { ok: false, reason: `Cần ${CHARMS[charmOf('transfer', tier)].name}`, tier };
   return { ok: true, plus, charm, tier };
 }
-export function transferEnh(s, fromU, toU) {
-  const c = transferCheck(s, fromU, toU);
+export function transferEnh(s, fromU, toU, pick = null) {
+  const c = transferCheck(s, fromU, toU, pick);
   if (!c.ok) return c;
   s.charms[c.charm]--;
   findGear(s, toU).it.plus = c.plus;
@@ -582,6 +742,7 @@ function cleanGear(out, s) {
     const out = { u, id: g.id, plus: clampPlus(g.plus), q: Math.max(0, Math.min(RARITY.length - 1, g.q | 0)) };
     out.st = cleanStats(g.id, out.q, g.st, u);
     if (g.set && SETS[g.set] && out.q >= 2) out.set = g.set;
+    if (g.lock === true) out.lock = true;
     return out;
   };
   out.equip = emptyEquip();
@@ -594,6 +755,14 @@ function cleanGear(out, s) {
   for (const x of Array.isArray(s.gear) ? s.gear : []) { const g = fix(x); if (g) out.gear.push(g); }
   let next = Math.max(0, ...seen) + 1;
   for (const g of allGear(out)) if (!g.u) g.u = next++;
+  // Món đã bán (để mua lại): giữ số hiệu nếu không trùng, trùng thì cấp số mới
+  out.sold = [];
+  for (const e of Array.isArray(s.sold) ? s.sold.slice(0, SOLD_KEEP) : []) {
+    const g = e && fix(e.g);
+    if (!g || !(Number.isFinite(+e.p) && +e.p >= 0)) continue;
+    if (!g.u) g.u = next++;
+    out.sold.push({ g, p: Math.floor(+e.p) });
+  }
   out.nextU = Math.max(next, s.nextU | 0);
 }
 
@@ -603,7 +772,9 @@ export function sanitize(s) {
   if (!s || typeof s !== 'object' || !CLASSES[s.classId]) return null;
   const fresh = newGame(s.name, s.classId, s.look);
   const out = { ...fresh, ...s };
-  out.level = Math.min(MAX_LEVEL, Math.max(1, out.level | 0));
+  out.level = Math.min(HERO_MAX_LEVEL, Math.max(1, out.level | 0));
+  // kinh nghiệm hỏng (chuỗi, NaN, âm) làm kẹt lên cấp mãi: ép về số nguyên không âm
+  out.xp = out.level >= HERO_MAX_LEVEL ? 0 : Math.max(0, Math.floor(+s.xp) || 0);
   out.coins = Math.max(0, Math.floor(+out.coins || 0));
   if (s.inventory && !Array.isArray(s.gear)) migrateOldGear(out, s);
   else cleanGear(out, s);
@@ -613,7 +784,12 @@ export function sanitize(s) {
   for (const k of Object.keys(ATTRS)) out.attr[k] = Math.max(0, Math.floor(+s.attr?.[k] || 0));
   if (pointsLeft(out) < 0) out.attr = NO_ATTR();
   out.items = { tay_tuy: s.attr ? Math.max(0, Math.floor(+s.items?.tay_tuy || 0)) : 1 };
-  out.consumables = { ...fresh.consumables, ...s.consumables };
+  // Thuốc, rượu: số nguyên 0..MAX_CONSUMABLE
+  out.consumables = {};
+  for (const k of Object.keys(fresh.consumables)) {
+    const v = s.consumables?.[k];
+    out.consumables[k] = v == null ? fresh.consumables[k] : Math.max(0, Math.min(MAX_CONSUMABLE, Math.floor(+v) || 0));
+  }
   out.progress = { ...s.progress };
   out.maps = {};
   for (const [id, m] of Object.entries(s.maps || {})) {
@@ -626,7 +802,8 @@ export function sanitize(s) {
     if (p === 2) out.progress[t.id] = 1;
   }
   out.at = Number.isInteger(s.at) && s.at >= 0 && s.at < TERRITORIES.length ? s.at : 0;
-  out.arena = { ...fresh.arena, ...s.arena };
+  const cnt = (v) => Math.max(0, Math.floor(+v) || 0);
+  out.arena = { wins: cnt(s.arena?.wins), losses: cnt(s.arena?.losses), seed: cnt(s.arena?.seed) || 1, free: s.arena?.free !== false };
   out.stats = { ...fresh.stats, ...s.stats };
   for (const k of Object.keys(fresh.stats)) out.stats[k] = Number.isFinite(+out.stats[k]) ? Math.floor(+out.stats[k]) : fresh.stats[k];
   out.settings = { ...fresh.settings, ...s.settings };
@@ -649,6 +826,18 @@ export function sanitize(s) {
   for (const k of MAT_KEYS) for (let g = 1; g <= MAT_GRADES; g++) out.mats[k][g] = Math.max(0, Math.floor(+s.mats?.[k]?.[g] || 0));
   out.charms = {};
   for (const [id, n] of Object.entries(s.charms || {})) if (CHARMS[id] && n > 0) out.charms[id] = Math.floor(n);
+  // Yêu thú phổ: { tên: { n, c, claimed, grade } }; số mốc đã nhận không vượt số mốc đã đạt
+  out.bestiary = {};
+  for (const [name, b] of Object.entries(s.bestiary && typeof s.bestiary === 'object' ? s.bestiary : {})) {
+    if (!name || name.length > 40 || !b || typeof b !== 'object') continue;
+    const n = cnt(b.n);
+    if (!n) continue;
+    out.bestiary[name] = {
+      n, c: Math.min(n, cnt(b.c)),
+      claimed: Math.min(cnt(b.claimed), BEAST_MILESTONES.filter((m) => n >= m[0]).length),
+      grade: Math.max(1, Math.min(MAX_STONE, Math.floor(+b.grade) || 1)),
+    };
+  }
   out.v = SAVE_VERSION;
   return out;
 }

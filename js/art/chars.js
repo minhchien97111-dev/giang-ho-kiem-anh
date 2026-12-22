@@ -2,7 +2,7 @@
 import { drawPerson } from './people.js';
 import { drawBeast } from './beasts.js';
 import { drawSprite } from './sprites.js';
-import { drawAura } from './aura.js';
+import { drawAura, auraBoxOf } from './aura.js';
 import { lookSize, glowTier } from '../data.js';
 
 export { SKINS, HAIRS, ELEMENT_CLOTH, PEOPLE, personColors, drawPerson } from './people.js';
@@ -13,8 +13,11 @@ export { loadSprites, hasSprite, spriteBox, strikeGap } from './sprites.js';
 // o.aura: bậc sáng toàn thân, 0 là không sáng (quái mạnh: foeGlow; người: theo cấp cường hoá áo)
 export function drawFigure(ctx, look, element, o = {}) {
   if (o.aura > 0) {
+    // hình một ảnh (hiệp khách, yêu thú): lớp sáng dựng sẵn theo ảnh, drawSprite vẽ luôn (rẻ hơn nhiều)
+    if (look && (look.mon || look.hk) && drawSprite(ctx, look, element, o)) return;
     const mask = o.enh ? (g) => drawPlain(g, look, element, { ...o, enh: 0 }) : undefined; // bóng hình không kèm quầng sáng vũ khí
-    drawAura(ctx, o.aura, o.t || 0, auraBox(look), (g) => drawPlain(g, look, element, o), { mask, divine: glowTier(o.enh || 0) < 8 });
+    // key: giữ tấm bóng hình riêng của nhân vật này qua các khung (đối tượng look không đổi suốt màn)
+    drawAura(ctx, o.aura, o.t || 0, auraBox(look), (g) => drawPlain(g, look, element, o), { mask, divine: glowTier(o.enh || 0) < 8, key: look, pose: o });
     return;
   }
   drawPlain(ctx, look, element, o);
@@ -22,8 +25,7 @@ export function drawFigure(ctx, look, element, o = {}) {
 // Khung chứa người đang cử động (vung đòn, lùi khi trúng đòn) cộng quầng sáng
 export function auraBox(look) {
   const [h, w] = lookSize(look);
-  const x = w * 0.6 + 46;
-  return [-x, -h * 1.22 - 26, x, 16];
+  return auraBoxOf(h, w);
 }
 function drawPlain(ctx, look, element, o) {
   if (drawSprite(ctx, look, element, o)) return; // đã có ảnh thì dùng ảnh, chưa có thì vẽ bằng nét

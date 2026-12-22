@@ -13,6 +13,7 @@ export const FARM_DEFAULT = {
   potion: 35,        // uống thuốc khi sinh lực dưới chừng này %
   champ: false,      // đánh cả quái tinh anh
   elite: false,      // đánh cả phó tướng giữ cổng
+  boss: false,       // tỉ thí chủ tướng (chỉ ở vùng đã dẹp yên)
   pick: {},          // theo vùng: tên các loại quân được đánh; chưa có là đánh hết quân thường
   wake: true,        // giữ màn hình sáng khi treo máy
 };
@@ -23,7 +24,7 @@ export function farmCfg(s) {
   const c = { ...FARM_DEFAULT, ...raw };
   const ord = Array.isArray(c.order) ? c.order.filter((k, i, a) => TILE_TYPES.includes(k) && a.indexOf(k) === i) : null;
   c.order = ord && ord.length === TILE_TYPES.length ? ord : null;
-  for (const k of ['prefer45', 'lowHpSam', 'extraFirst', 'potionOn', 'champ', 'elite', 'wake']) c[k] = !!c[k];
+  for (const k of ['prefer45', 'lowHpSam', 'extraFirst', 'potionOn', 'champ', 'elite', 'boss', 'wake']) c[k] = !!c[k];
   c.skill = typeof c.skill === 'string' && SKILLS[c.skill] ? c.skill : '';
   c.potion = Math.max(5, Math.min(95, Math.round(Number(c.potion) || FARM_DEFAULT.potion)));
   const pick = {};
@@ -45,9 +46,11 @@ export function battlePref(s) {
   return { order: c.order, prefer45: c.prefer45, lowHpSam: c.lowHpSam, extraFirst: c.extraFirst, skill: c.skill, potionOn: c.potionOn, potion: c.potion };
 }
 
-// Quân này có được tự đánh không: còn sống, không phải chủ tướng, đúng loại đã chọn
-export function farmWants(c, tIndex, m) {
-  if (!m.alive || m.rank === 'boss') return false;
+// Quân này có được tự đánh không: còn sống, đúng loại đã chọn.
+// Chủ tướng chỉ tự tỉ thí khi đã bật và vùng đã dẹp yên (conquered); chủ tướng chưa hàng thì không bao giờ tự đánh.
+export function farmWants(c, tIndex, m, conquered = false) {
+  if (!m.alive) return false;
+  if (m.rank === 'boss') return !!(c.boss && conquered);
   if (m.rank === 'elite') return c.elite;
   if (m.champ && !c.champ) return false;
   const pick = c.pick[tIndex];
@@ -55,18 +58,24 @@ export function farmWants(c, tIndex, m) {
 }
 
 // Một bước tự đánh trong trận: trả về { item } | { skill } | { move } | null
-// b: Battle. Máu thấp thì uống thuốc; đủ linh khí thì dùng chiêu đã chọn (có nước thêm lượt thì đi trước nếu bật);
-// còn lại đi nước tốt nhất theo thứ tự ưu tiên.
+// b: Battle. Máu thấp thì uống thuốc; việc gấp trước (cắt ngang địch vận công, giải bỏng độc, cứu máu);
+// rồi tới chiêu người chơi đã chọn khi đủ linh khí và dùng có ích (có nước thêm lượt thì đi trước nếu bật);
+// chưa dùng được thì máy tự chọn chiêu khác nhưng chừa đủ linh khí cho chiêu đã chọn; còn lại đi nước tốt nhất theo thứ tự ưu tiên.
 export function autoDecide(b) {
   const pf = b.pref;
   const p = b.p;
   const potAt = pf ? (pf.potionOn ? pf.potion / 100 : -1) : 0.35;
   if (p.hp < p.maxHp * potAt && b.canUseItem('thuoc')) return { item: 'thuoc' };
   let sk = null;
-  if (pf && pf.skill) {
-    const S = SKILLS[pf.skill];
-    const onlyHeal = S && S.heal && !S.dmg && !S.armor;
-    if (b.canUseSkill(pf.skill) && !(onlyHeal && p.hp >= p.maxHp * 0.9)) sk = pf.skill;
+  const chosen = pf && pf.skill && p.skills.includes(pf.skill) ? pf.skill : '';
+  if (chosen) {
+    const S = SKILLS[chosen];
+    // chiêu đã chọn vô ích lúc này: hồi máu khi máu gần đầy, dựng giáp khi giáp còn dày mà không bị bỏng độc
+    const pointless = (S.heal && !S.dmg && p.hp >= p.maxHp * 0.85)
+      || (S.armor && !S.dmg && p.armor >= p.maxHp * 0.25 && !(p.status.burn || p.status.poison));
+    sk = b.aiUrgentSkill();
+    if (!sk && !pointless && b.canUseSkill(chosen)) sk = chosen;
+    if (!sk) sk = b.aiChooseSkill({ save: pointless ? 0 : S.cost });
   } else sk = b.aiChooseSkill();
   if (sk && pf && pf.extraFirst && b.mode === 'turn') {
     const m = b.aiExtraMove();

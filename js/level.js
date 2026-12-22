@@ -20,14 +20,15 @@ export const BOSS_X = 2430;
 // Mỗi vùng một cảnh. bg: ảnh toàn cảnh vẽ tay (img/canh/<bg>.webp), soil: dải đất vẽ tay (xem art/backdrops.js).
 // far/mid/ground, trees, decor: cảnh và đồ vẽ bằng code, chỉ dùng khi ảnh chưa nạp xong.
 // ptrees, pdecor: cây và đồ vẽ tay (xem art/props.js). plat: kiểu bậc nhảy (wood, stone, bamboo).
+// river: có sông cắt ngang đường, qua bằng cầu gỗ (mặt cầu ngang mặt đất nên ai cũng đi qua được).
 export const THEMES = [
   { id: 'lang', bg: 'nen_lang', soil: 'co', mood: 'day', far: 'hills', mid: 'paddy', ground: 'grass', plat: 'wood', trees: ['round', 'bamboo'], decor: ['hay', 'house', 'bush'], ptrees: ['cay', 'tre', 'lieu', 'dao'], pdecor: ['rom', 'bui', 'gieng', 'vo_ruou', 'bui_hoa'] },
   { id: 'uminh', bg: 'nen_uminh', soil: 'reu', mood: 'dusk', far: 'mountains', mid: 'forest', ground: 'mud', plat: 'stone', trees: ['banyan', 'pine'], decor: ['rock', 'stele', 'bush'], ptrees: ['quy', 'quy', 'tung'], pdecor: ['da_reu', 'bia', 'den', 'da'] },
   { id: 'hongthach', bg: 'nen_hongthach', soil: 'dado', mood: 'day', far: 'karst', mid: 'treeline', ground: 'laterite', plat: 'wood', trees: ['pine'], decor: ['rock', 'rock', 'bush'], ptrees: ['tung', 'phong'], pdecor: ['da', 'da_reu', 'bui'] },
   { id: 'thanh', bg: 'nen_thanh', soil: 'da', mood: 'dusk', far: 'hills', mid: 'rampart', ground: 'stone', plat: 'stone', trees: ['round', 'pine'], decor: ['stele', 'rock', 'well'], ptrees: ['lieu', 'cay', 'dao'], pdecor: ['den', 'gieng', 'vo_ruou', 'bia'] },
-  { id: 'ho', bg: 'nen_ho', soil: 'co', mood: 'dawn', far: 'karst', mid: 'lake', ground: 'grass', plat: 'wood', trees: ['round', 'bamboo'], decor: ['reeds', 'rock', 'boat'], ptrees: ['lieu', 'tre', 'cay'], pdecor: ['lau', 'da', 'bui', 'den'] },
+  { id: 'ho', bg: 'nen_ho', soil: 'co', mood: 'dawn', river: true, far: 'karst', mid: 'lake', ground: 'grass', plat: 'wood', trees: ['round', 'bamboo'], decor: ['reeds', 'rock', 'boat'], ptrees: ['lieu', 'tre', 'cay'], pdecor: ['lau', 'da', 'bui', 'den'] },
   { id: 'dao', bg: 'nen_dao', soil: 'co', mood: 'day', far: 'mountains', mid: 'treeline', ground: 'grass', plat: 'stone', trees: ['round'], decor: ['rock', 'bush', 'bush'], ptrees: ['dao', 'dao', 'cay'], pdecor: ['bui_hoa', 'da', 'den'] },
-  { id: 'thac', bg: 'nen_thac', soil: 'co', mood: 'day', far: 'mountains', mid: 'forest', ground: 'grass', plat: 'stone', trees: ['pine', 'round'], decor: ['rock', 'bush'], ptrees: ['tung', 'cay', 'tre'], pdecor: ['da_reu', 'bui', 'mieu'] },
+  { id: 'thac', bg: 'nen_thac', soil: 'co', mood: 'day', river: true, far: 'mountains', mid: 'forest', ground: 'grass', plat: 'stone', trees: ['pine', 'round'], decor: ['rock', 'bush'], ptrees: ['tung', 'cay', 'tre'], pdecor: ['da_reu', 'bui', 'mieu'] },
   { id: 'truc', bg: 'nen_truc', soil: 'co', mood: 'day', far: 'hills', mid: 'treeline', ground: 'grass', plat: 'bamboo', trees: ['bamboo', 'bamboo', 'round'], decor: ['rock', 'bush'], ptrees: ['tre', 'tre', 'tung'], pdecor: ['den', 'mieu', 'da_reu'] },
   { id: 'thienthe', bg: 'nen_thienthe', soil: 'da', mood: 'dawn', far: 'mountains', mid: 'forest', ground: 'stone', plat: 'stone', trees: ['pine'], decor: ['rock', 'stele'], ptrees: ['tung', 'phong'], pdecor: ['den', 'bia', 'da'] },
   { id: 'bang', bg: 'nen_bang', soil: 'tuyet', mood: 'day', far: 'mountains', mid: 'forest', ground: 'stone', plat: 'stone', trees: ['pine'], decor: ['rock'], ptrees: ['tuyet_tung'], pdecor: ['da', 'bia'] },
@@ -44,6 +45,23 @@ export function canJump(a, b) {
   return gap <= 55;
 }
 
+// Kiểu cụm bậc nhảy theo loại bậc của vùng (trọng số): tre dựng giàn cao, đá hay xây vòm, gỗ hay làm bậc thang
+const CLUSTER_MIX = {
+  wood: { stairs: 3, ledge: 2, arch: 1, double: 2, tower: 1 },
+  stone: { stairs: 2, ledge: 1, arch: 3, double: 1, tower: 1 },
+  bamboo: { stairs: 2, ledge: 1, arch: 1, double: 1, tower: 3 },
+};
+const TREE_KINDS = ['round', 'pine', 'bamboo', 'palm', 'banyan'];
+function pickW(rng, mix) {
+  const ks = Object.keys(mix);
+  let r = rng() * ks.reduce((a, k) => a + mix[k], 0);
+  for (const k of ks) { r -= mix[k]; if (r < 0) return k; }
+  return ks[0];
+}
+
+// Mỗi vùng một bố cục riêng (lấy từ hạt giống của vùng): sông, cụm bậc, chỗ lính gác, quân tuần, trại giặc.
+// Luật giữ nguyên ở mọi vùng: lính gác và quân tuần đứng trước cổng, phó tướng giữ cổng (ELITE_X), chủ tướng sau cổng (BOSS_X).
+// Save chỉ lưu cổng đã mở và số hiệu rương (0..2) nên đổi bố cục không làm hỏng save.
 export function generateLevel(tIndex) {
   const theme = THEMES[tIndex % THEMES.length];
   const rng = makeRng(70001 + tIndex * 7919);
@@ -51,11 +69,23 @@ export function generateLevel(tIndex) {
   const ground = { x: 0, y: G, w: LEVEL_W, ground: true };
   const platforms = [];
   const tops = []; // chỗ đặt rương: [platform, độ cao]
-  // ---- Cụm bậc nhảy trong vùng đồng (x 280..1760) ----
-  let x = 290 + Math.floor(rng() * 60);
+
+  // ---- Sông & cầu gỗ (vùng có sông): chọn chỗ trước để bậc nhảy tránh ra ----
+  let bridge = null;
+  if (theme.river) {
+    const bx = 720 + Math.floor(rng() * 520);
+    bridge = { x0: bx, x1: bx + 200 + Math.floor(rng() * 50) };
+  }
+  const onRiver = (a, b, pad = 30) => bridge && b > bridge.x0 - pad && a < bridge.x1 + pad;
+
+  // ---- Cụm bậc nhảy trong vùng đồng (x 260..1780) ----
+  const mix = CLUSTER_MIX[theme.plat] || CLUSTER_MIX.wood;
+  const gapLo = 120 + Math.floor(rng() * 70);
+  const gapHi = gapLo + 70 + Math.floor(rng() * 90);
+  let x = 260 + Math.floor(rng() * 110);
   let n = 0;
   while (x < 1600) {
-    const type = n === 0 ? 'stairs' : pick(rng, ['stairs', 'stairs', 'arch', 'ledge']);
+    const type = n === 0 ? 'stairs' : pickW(rng, mix);
     let end;
     const before = platforms.length;
     const beforeTops = tops.length;
@@ -77,42 +107,63 @@ export function generateLevel(tIndex) {
       platforms.push(p1, p2, p3);
       tops.push(p2);
       end = p3.x + p3.w;
+    } else if (type === 'double') {
+      // hai bậc thấp cách một khe nhỏ, bậc trên bắc ngang qua khe
+      const w1 = 100 + Math.floor(rng() * 30);
+      const p1 = { x, y: TIERS[0], w: w1 };
+      const p3 = { x: x + w1 + 40 + Math.floor(rng() * 14), y: TIERS[0], w: 100 + Math.floor(rng() * 30) };
+      const p2 = { x: x + w1 - 34, y: TIERS[1], w: 112 };
+      platforms.push(p1, p2, p3);
+      tops.push(p2);
+      end = p3.x + p3.w;
+    } else if (type === 'tower') {
+      // giàn cao: ba tầng chồng zíc zắc
+      const p1 = { x, y: TIERS[0], w: 104 };
+      const p2 = { x: x + 64 + Math.floor(rng() * 16), y: TIERS[1], w: 100 };
+      const p3 = { x: x + 6 + Math.floor(rng() * 12), y: TIERS[2], w: 96 };
+      platforms.push(p1, p2, p3);
+      tops.push(p3);
+      end = p2.x + p2.w;
     } else {
       const p1 = { x, y: TIERS[0], w: 190 + Math.floor(rng() * 50) };
       platforms.push(p1);
       tops.push(p1);
       end = p1.x + p1.w;
     }
-    if (end > 1780) {
-      // cụm bậc này lấn vào chỗ phó tướng giữ cổng: bỏ đi
+    const start = Math.min(...platforms.slice(before).map((p) => p.x));
+    if (end > 1780 || onRiver(start, end)) {
+      // cụm bậc này lấn vào chỗ phó tướng giữ cổng hoặc đè lên sông: bỏ đi
       platforms.length = before;
       tops.length = beforeTops;
-      break;
+      if (end > 1780) break;
+      x = bridge.x1 + 50 + Math.floor(rng() * 60); // nhảy qua bên kia sông rồi xếp tiếp
+      continue;
     }
-    x = end + 150 + Math.floor(rng() * 110);
+    x = end + gapLo + Math.floor(rng() * (gapHi - gapLo));
     n++;
   }
   // ---- Rương báu: ưu tiên chỗ cao nhất ----
   tops.sort((a, b) => a.y - b.y || a.x - b.x);
   const chestSpots = tops.slice(0, 3);
-  while (chestSpots.length < 3) chestSpots.push(platforms[chestSpots.length] || ground);
+  // thiếu chỗ cao thì đặt lên bậc khác chưa có rương (cao trước), hết bậc mới đặt dưới đất
+  for (const p of [...platforms].sort((a, b) => a.y - b.y || a.x - b.x)) if (chestSpots.length < 3 && !chestSpots.includes(p)) chestSpots.push(p);
+  while (chestSpots.length < 3) chestSpots.push(ground);
+  const groundX = (k) => { const gx = 600 + k * 300; return onRiver(gx, gx) ? bridge.x1 + 60 : gx; };
   const chests = chestSpots
-    .map((p) => (p.ground ? { x: 600 + chestSpots.indexOf(p) * 300, y: G } : { x: Math.round(p.x + p.w * 0.62), y: p.y }))
+    .map((p, k) => (p.ground ? { x: groundX(k), y: G } : { x: Math.round(p.x + p.w * 0.62), y: p.y }))
     .sort((a, b) => a.x - b.x)
     .map((c, id) => ({ ...c, id }));
 
-  // ---- Sông & cầu gỗ (vùng có sông) ----
-  let bridge = null;
-  if (theme.river) {
-    const bx = 760 + Math.floor(rng() * 500);
-    bridge = { x0: bx, x1: bx + 230 };
-  }
-
-  // ---- Quân địch ----
+  // ---- Quân địch: ba lính gác chia đường làm bốn khúc, chỗ đứng khác nhau theo vùng ----
   const spawns = [];
-  const guardXs = [500, 990, 1470].map((v) => v + Math.floor((rng() - 0.5) * 90));
+  const g1 = 440 + Math.floor(rng() * 200);
+  const g2 = g1 + 380 + Math.floor(rng() * 180);
+  const g3 = Math.min(1720, g2 + 380 + Math.floor(rng() * 180));
+  const guardXs = [g1, g2, g3];
   for (const gx of guardXs) spawns.push({ x: gx, y: G, minX: gx - 55, maxX: gx + 55, guard: true, surface: -1 });
-  const wanderXs = [740, 1230, 1660].map((v) => v + Math.floor((rng() - 0.5) * 80));
+  // quân tuần đi giữa hai lính gác; khúc cuối hẹp quá thì ra trước lính gác đầu
+  const wanderXs = [(g1 + g2) / 2, (g2 + g3) / 2, g3 < 1580 ? (g3 + 1790) / 2 : (360 + g1) / 2]
+    .map((v) => Math.round(v + (rng() - 0.5) * 80));
   wanderXs.forEach((wx, k) => {
     // Quân tuần có thể đứng trên bậc thấp gần đó
     const plat = platforms.find((p) => p.y === TIERS[0] && p.w >= 110 && Math.abs(p.x + p.w / 2 - wx) < 160 && !chests.some((c) => c.y === p.y && c.x >= p.x && c.x <= p.x + p.w));
@@ -144,16 +195,32 @@ export function generateLevel(tIndex) {
     front.push({ k: rng() < 0.25 && theme.decor.includes('reeds') ? 'reeds' : rng() < 0.3 ? 'flowers' : 'tuft', x: Math.round(fx), seed: Math.floor(rng() * 1000) });
   }
 
-  // ---- Trại giặc sau cổng ----
+  // ---- Đèn đá (ban đêm thắp sáng): đèn có sẵn trong đồ trang trí phía sau, thiếu thì dựng thêm dọc đường ----
+  const lamps = [];
+  for (const d of back) {
+    if (TREE_KINDS.includes(d.k) || !theme.pdecor) continue;
+    if (theme.pdecor[d.seed % theme.pdecor.length] === 'den') lamps.push({ x: d.x, s: d.s, own: false });
+  }
+  const busy = [...spawns.map((sp) => sp.x), ...chests.filter((c) => c.y === G).map((c) => c.x), 205];
+  for (let lx = 290 + Math.floor(rng() * 120); lx < 1800 && lamps.length < 4; lx += 30) {
+    if (lamps.some((l) => Math.abs(l.x - lx) < 240) || busy.some((v) => Math.abs(v - lx) < 45) || onRiver(lx - 20, lx + 20, 20)) continue;
+    lamps.push({ x: lx, s: 0.9 + rng() * 0.15, own: true });
+    lx += 240 + Math.floor(rng() * 160);
+  }
+  lamps.sort((a, b) => a.x - b.x);
+
+  // ---- Trại giặc sau cổng: lều, cờ, lửa, giá binh khí xê dịch theo vùng; lều lớn luôn sau lưng chủ tướng ----
+  const j = (a, b) => a + Math.floor(rng() * (b - a + 1));
   const camp = {
-    tents: [{ x: 2075, s: 0.9 }, { x: 2245, s: 0.95 }, { x: 2500, s: 1.25, main: true }],
-    banners: [2010, 2160, 2340, 2585],
-    fires: [2150, 2330],
-    racks: [2120, 2290],
+    tents: [{ x: j(2050, 2100), s: 0.85 + rng() * 0.12 }, { x: j(2200, 2290), s: 0.9 + rng() * 0.12 }, { x: j(2490, 2530), s: 1.2 + rng() * 0.1, main: true }],
+    banners: [j(1995, 2025), j(2140, 2180), j(2320, 2360), j(2570, 2590)],
+    fires: rng() < 0.5 ? [j(2130, 2170), j(2320, 2350)] : [j(2140, 2180)],
+    racks: rng() < 0.6 ? [j(2105, 2125), j(2280, 2300)] : [j(2290, 2320)],
   };
+  if (rng() < 0.5) camp.banners.splice(1, 1); // trại nhỏ ít cờ hơn
 
   return {
-    tIndex, theme, W: LEVEL_W, H: LEVEL_H, G, ground, platforms, chests, bridge, spawns, npcs, back, front, camp,
+    tIndex, theme, W: LEVEL_W, H: LEVEL_H, G, ground, platforms, chests, bridge, spawns, npcs, back, front, lamps, camp,
     entranceX: ENTRANCE_X,
     sign: { x: 205, y: G },
     gate: { x: GATE_X, w: GATE_W, h: GATE_H },

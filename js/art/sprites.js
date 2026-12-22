@@ -4,8 +4,9 @@
 import { ATLAS, BODY } from './atlas.js';
 import { WEAPON_AXIS } from './weapons.js';
 import { HK_AXIS } from './hkWeapons.js';
-import { drawWeaponGlow, drawDivine, warmGlow, weaponColor, rainbowColor } from './glow.js';
-import { glowTier, MONS } from '../data.js';
+import { drawWeaponGlow, drawDivine, warmGlow, glowScale, weaponColor, rainbowColor } from './glow.js';
+import { imageAura, auraUnder, auraOver, auraMotes, auraBoxOf } from './aura.js';
+import { glowTier, MONS, lookSize } from '../data.js';
 import { HK } from './hk.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -91,6 +92,7 @@ function lie(g, p, k, b, dx, rot, draw) {
 // ---------- Vẽ một bộ phận ----------
 let Q = 1; // số điểm ảnh màn hình ứng với 1 đơn vị của bộ khung
 let GLOW = null; // { tier, t }: vũ khí đang sáng theo cấp cường hoá (chỉ nhân vật chính vẽ nguyên dáng)
+let AURA = null; // { tier, t, A0 }: hình một ảnh đang sáng toàn thân (lớp sáng dựng sẵn theo ảnh, xem aura.js)
 function pick(p, s) {
   const e = Q * s;
   const n = e > 0.5 ? 0 : e > 0.25 ? 1 : 2;
@@ -346,9 +348,12 @@ function drawMon(g, F, state, t, p, phase) {
       g.rotate(-0.05);
       g.scale(1.1, 0.6 + b * 0.012);
     }
+    const LD = AURA && imageAura(q.s.lv[0], AURA.tier, F.u);
+    if (LD) auraUnder(g, LD, q.x, q.y, AURA.A0, AURA.t);
     g.drawImage(pick(q, 1)[0], q.x, q.y, q.w, q.h);
     g.globalAlpha = 0.32;
     g.drawImage(tinted(F, '#1a1426'), q.x, q.y, q.w, q.h);
+    if (LD) auraOver(g, LD, q.x, q.y, AURA.A0, AURA.t);
     g.restore();
     return;
   }
@@ -356,12 +361,15 @@ function drawMon(g, F, state, t, p, phase) {
   g.rotate(rot);
   g.scale(F.u * sx, F.u * sy);
   const [img] = pick(q, Math.max(sx, sy));
+  const L = AURA && imageAura(q.s.lv[0], AURA.tier, F.u); // sáng toàn thân: quầng, viền dựng sẵn theo ảnh
+  if (L) auraUnder(g, L, q.x, q.y, AURA.A0, AURA.t);
   g.drawImage(img, q.x, q.y, q.w, q.h);
   if (GLOW && q.vk) drawWeaponGlow(g, q, q.s.lv[0], q.x, q.y, GLOW); // vũ khí hiệp khách đã cường hoá
   if (flash > 0) {
     g.globalAlpha = Math.min(1, flash);
     g.drawImage(tinted(F, '#ffffff'), q.x, q.y, q.w, q.h);
   }
+  if (L) auraOver(g, L, q.x, q.y, AURA.A0, AURA.t);
   g.restore();
 }
 // Khung bao theo đơn vị nhân vật: mặt lấy từ MONS.face, cả người lấy cỡ ảnh
@@ -590,13 +598,23 @@ function deviceScale(g) {
 export function drawSprite(g, look, element, o = {}) {
   const F = figure(look, element);
   if (!F) return false;
-  const { t = 0, state = 'idle', p = 0, phase = 0, facing = 1, enh = 0 } = o;
+  const { t = 0, state = 'idle', p = 0, phase = 0, facing = 1, enh = 0, aura = 0 } = o;
+  const wTier = enh > 0 && F.glow ? glowTier(enh) : 0;
+  // sáng toàn thân của hình một ảnh (hiệp khách, yêu thú): trận bát quái, hạt sáng vẽ theo hệ toạ độ nhân vật như hình ghép
+  const au = aura > 0 && F.mon ? aura : 0;
+  const auDivine = au >= 8 && wTier < 8; // vũ khí +20 đã có trận bát quái thì thôi
+  const A0 = g.globalAlpha;
+  if (auDivine) drawDivine(g, t, false);
   g.save();
   if (facing < 0) g.scale(-1, 1);
   Q = deviceScale(g) * F.u;
-  GLOW = enh > 0 && F.glow ? { tier: glowTier(enh), t } : null;
+  GLOW = wTier ? { tier: wTier, t } : null;
+  AURA = au ? { tier: au, t, A0 } : null;
   if (GLOW) {
-    if (!(F.warm ||= {})[GLOW.tier]) { F.warm[GLOW.tier] = true; warmGlow(Object.values(F.P), GLOW.tier); }
+    // dựng sẵn lớp sáng mọi dáng lúc máy rảnh, đúng độ phân giải sẽ vẽ (người vẽ nguyên dáng: mảnh trong atlas bằng nửa tờ gốc)
+    const sc = glowScale(F.mon ? Q : Q / 0.5);
+    const wk = `${GLOW.tier}|${sc}`;
+    if (!(F.warm ||= {})[wk]) { F.warm[wk] = true; warmGlow(Object.values(F.P), GLOW.tier, sc); }
     if (GLOW.tier >= 8) drawDivine(g, t, false);
   }
   if (F.mon) drawMon(g, F, state, t, p, phase);
@@ -605,7 +623,13 @@ export function drawSprite(g, look, element, o = {}) {
   else drawWhole(g, F, state, t, p, phase, GLOW ? { tier: GLOW.tier, color: weaponColor(GLOW.tier) } : { tier: 0, color: TRAIL[element] || '#ffffff' });
   if (GLOW && GLOW.tier >= 8) drawDivine(g, t, true);
   GLOW = null;
+  AURA = null;
   g.restore();
+  if (au) {
+    const [hh, ww] = lookSize(look);
+    auraMotes(g, au, t, auraBoxOf(hh, ww), A0);
+    if (auDivine) drawDivine(g, t, true);
+  }
   return true;
 }
 

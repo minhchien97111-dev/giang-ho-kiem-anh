@@ -1,8 +1,8 @@
 // Thành tựu: mục tiêu dài hạn, đạt rồi bấm nhận thưởng (bạc, đá). Không đụng DOM.
 // Mỗi thành tựu: id, nhóm, tên, mô tả, need (mốc), val(s) (tiến độ hiện tại), reward { coins, stone: [cấp, số viên] }.
 // Đạt một lần là giữ luôn (ghi vào s.ach.done), dù sau đó tiến độ có giảm (bán đồ, tiêu đá).
-import { TERRITORIES, LADDER_SIZE, MAX_STONE } from './data.js';
-import { conqueredCount, allGear, setCounts, addStones } from './state.js';
+import { TERRITORIES, LADDER_SIZE, MAX_STONE, territoryRoster, towerFoe, towerReward, stoneGrade } from './data.js';
+import { conqueredCount, allGear, setCounts, addStones, BEAST_MILESTONES } from './state.js';
 
 const maxPlus = (s) => Math.max(0, ...allGear(s).map((g) => g.plus || 0));
 const maxSet = (s) => Math.max(0, ...Object.values(setCounts(s)));
@@ -95,4 +95,79 @@ export function claimAchievement(s, id) {
   if (a.reward.stone) addStones(s, a.reward.stone[0], a.reward.stone[1]);
   s.updated = Date.now();
   return { ok: true, reward: a.reward };
+}
+
+// ---- Yêu thú phổ ----
+// Danh mục để hiện: quái trên bản đồ theo vùng (quân thường, cung thủ, yêu thú, phó tướng, chủ tướng), rồi quân giữ tháp.
+// Mỗi loài chỉ hiện một lần ở vùng đầu tiên có nó; grade là cấp đá của vùng đó (thưởng thật lấy cấp vùng cao nhất đã hạ).
+let catalog = null;
+export function bestiaryCatalog() {
+  if (catalog) return catalog;
+  const seen = new Set();
+  const entry = (e, grade, extra = {}) => ({ name: e.name, look: e.look, element: e.element, rank: e.rank, grade, ...extra });
+  const groups = TERRITORIES.map((t, i) => {
+    const r = territoryRoster(i);
+    const list = [];
+    for (const e of [...(r.normals || []), r.elite, r.boss]) {
+      if (!e || seen.has(e.name)) continue;
+      seen.add(e.name);
+      list.push(entry(e, stoneGrade(i), { zone: i }));
+    }
+    return { id: t.id, title: `${i + 1}. ${t.place}`, list };
+  });
+  // Quân giữ tháp đổi luân phiên theo tầng: 300 tầng đầu là đủ mọi tên
+  const tower = [];
+  for (let n = 1; n <= 300; n++) {
+    const e = towerFoe(n);
+    if (seen.has(e.name)) continue;
+    seen.add(e.name);
+    tower.push(entry(e, towerReward(n).stones.grade, { floor: n }));
+  }
+  groups.push({ id: 'tower', title: 'Thông Thiên Tháp', list: tower, tower: true });
+  return (catalog = groups);
+}
+// Tiến độ một loài: n đã hạ, c tinh anh, reached số mốc đã đạt, claimed đã nhận, can số mốc chờ nhận,
+// next mốc kế tiếp [số con, số đá] (null: đã nhận hết), grade cấp đá thưởng
+export function beastProgress(s, name, gradeHint = 1) {
+  const b = s.bestiary && s.bestiary[name];
+  const n = (b && b.n) || 0;
+  const reached = BEAST_MILESTONES.filter((m) => n >= m[0]).length;
+  const claimed = Math.min((b && b.claimed) || 0, reached);
+  return { n, c: (b && b.c) || 0, reached, claimed, can: reached - claimed, next: BEAST_MILESTONES[claimed] || null, grade: (b && b.grade) || gradeHint };
+}
+// Số đá của các mốc đã đạt mà chưa nhận
+export function beastPending(s, name) {
+  const p = beastProgress(s, name);
+  return BEAST_MILESTONES.slice(p.claimed, p.reached).reduce((a, m) => a + m[1], 0);
+}
+// Nhận thưởng mọi mốc đã đạt của một loài: chỉ đá
+export function claimBeast(s, name) {
+  const b = s.bestiary && s.bestiary[name];
+  if (!b) return { ok: false, reason: 'Chưa hạ con nào' };
+  const n = beastPending(s, name);
+  if (!n) return { ok: false, reason: 'Chưa đạt mốc mới' };
+  b.claimed = beastProgress(s, name).reached;
+  addStones(s, b.grade, n);
+  s.updated = Date.now();
+  return { ok: true, grade: b.grade, n };
+}
+export const bestiaryClaimable = (s) => Object.keys(s.bestiary || {}).filter((name) => beastProgress(s, name).can > 0).length;
+// Nhận tất cả: mọi thành tựu đã đạt và mọi mốc Yêu thú phổ. Trả về tổng để báo một dòng.
+export function claimAll(s) {
+  const out = { coins: 0, stones: {}, ach: 0, beasts: 0 };
+  const addSt = (g, n) => { out.stones[g] = (out.stones[g] || 0) + n; };
+  for (const id of s.ach.done.filter((x) => !s.ach.got.includes(x) && ACH_BY_ID[x])) {
+    const r = claimAchievement(s, id);
+    if (!r.ok) continue;
+    out.ach++;
+    out.coins += r.reward.coins;
+    if (r.reward.stone) addSt(r.reward.stone[0], r.reward.stone[1]);
+  }
+  for (const name of Object.keys(s.bestiary || {})) {
+    const r = claimBeast(s, name);
+    if (!r.ok) continue;
+    out.beasts++;
+    addSt(r.grade, r.n);
+  }
+  return out;
 }

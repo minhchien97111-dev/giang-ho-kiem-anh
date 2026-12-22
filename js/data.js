@@ -11,10 +11,11 @@ export const COLS = 8;
 export const ENERGY_SEG = 12;
 export const ENERGY_BARS = 3;
 export const MAX_ENERGY = ENERGY_SEG * ENERGY_BARS;
-// Ăn ô linh phù: 3 ô = 1/4 vạch (4 lần mới đủ 1 vạch), 4 ô = 1/3, 5 ô = 1/2, 6 ô = 3/4, 7 ô = 1 vạch,
-// mỗi ô thêm từ ô thứ 8 được 1/4 vạch. Liên hoàn cũng chỉ tính như một lần ăn. Hệ Thủy được thêm 50%.
-const ENERGY_BY_SIZE = [0, 0, 0, 3, 4, 6, 9, 12];
-export function energyGain(n) { return n <= 7 ? ENERGY_BY_SIZE[n] : 12 + 3 * (n - 7); }
+// Ăn ô linh phù (0.16, trận dài hơn nên linh khí dồi dào hơn để chiêu 2, 3 vạch dùng được vài lần mỗi trận):
+// 3 ô = 2/3 vạch, 4 ô = 1 vạch, 5 ô = 1⅓, 6 ô = 1⅔, 7 ô = 2 vạch, mỗi ô thêm từ ô thứ 8 được 1/3 vạch.
+// Liên hoàn cũng chỉ tính như một lần ăn. Hệ Thủy được thêm đúng 50% (giữ phần lẻ).
+export const ENERGY_BY_SIZE = [0, 0, 0, 8, 12, 16, 20, 24];
+export function energyGain(n) { return n <= 7 ? ENERGY_BY_SIZE[n] : 24 + 4 * (n - 7); }
 // Số vạch linh khí viết gọn, làm tròn tới phân số gần nhất: 3 -> "¼", 18 -> "1½", 5 -> "⅓"
 const FRACS = [[0, ''], [1 / 4, '¼'], [1 / 3, '⅓'], [1 / 2, '½'], [2 / 3, '⅔'], [3 / 4, '¾'], [1, '']];
 export function energyText(points) {
@@ -45,9 +46,10 @@ export const ELEMENTS = {
   thuy: { name: 'Thủy', color: '#2f8fd8', beats: 'hoa' },
   loi:  { name: 'Lôi', color: '#8a5cf0', beats: 'thuy' },
 };
-export const ELEMENT_RULE = 'Thủy khắc Hỏa, Hỏa khắc Lôi, Lôi khắc Thủy. Đánh hệ bị khắc được thêm 25% sát thương.';
-export const ELEMENT_ADV = 1.25;
-export const ELEMENT_DIS = 0.8;
+export const ELEMENT_RULE = 'Thủy khắc Hỏa, Hỏa khắc Lôi, Lôi khắc Thủy. Bên khắc được thêm 10% tấn công, bên bị khắc giảm 10% tấn công.';
+// Khắc hệ chỉ nhân vào sức đánh (đòn kiếm, tuyệt chiêu, thiêu đốt) của bên ra đòn: khắc +10%, bị khắc -10%
+export const ELEMENT_ADV = 1.1;
+export const ELEMENT_DIS = 0.9;
 
 export function elementMult(att, def) {
   if (!att || !def) return 1;
@@ -72,11 +74,14 @@ export const CLASSES = {
   },
   thuy: {
     name: 'Thủy Y Sư', element: 'thuy', main: 'nl',
-    desc: 'Chơi Nội Lực. Máu trâu, giỏi hồi phục. Nhân sâm hồi thêm 30%, ăn linh khí được thêm 50%.',
+    desc: 'Chơi Nội Lực. Nội công mạnh, có chiêu hồi máu, dựng giáp. Ăn linh khí được thêm 50%, nhân sâm hồi thêm 10%.',
     attr0: { cl: 5, nl: 10, tp: 5, tl: 12 },
     base: { hp: 77, atk: 7.4, def: 3.8 }, grow: { hp: 7, atk: 0.8, def: 0.55 },
     per: { nl: { atk: 0.36, def: 0.22 }, tp: { acc: 0.3, eva: 0.3, crit: 0.0002 }, tl: { hp: 4 } },
-    passive: { healBonus: 0.30, energyBonus: 0.5 },
+    passive: { healBonus: 0.1, energyBonus: 0.5 },
+    // nhân chung lên chỉ số cuối (state.js totalStats): Thủy nhiều linh khí, nhiều chiêu hồi, giáp nên công cao mà máu, thủ mỏng hơn,
+    // không thì trận dài (quái mạnh) Thủy gần như không thua còn hai hệ kia thua nửa số trận
+    mult: { hp: 0.82, def: 0.7, atk: 1.42 },
     skills: ['hoi_xuan', 'thuy_thuan', 'bang_phong'],
   },
   loi: {
@@ -105,25 +110,46 @@ export const SKILL_UNLOCK_LEVELS = [1, 4, 8];
 
 // ---- Tuyệt chiêu ----
 // dmg: hệ số theo công; pierce: xuyên giáp & phòng thủ; dot: sát thương mỗi lượt
+// Mọi chiêu 2 vạch có thêm "Phá cương" (pha): đánh vỡ Hộ thể cương khí của quái mạnh, địch lộ sơ hở chịu thêm 50% sát thương;
+// cũng cắt ngang được quái đang vận công. Mọi chiêu 3 vạch có thêm "Đoạn mạch" (doan): cắt ngang vận công, xuyên qua cương khí.
+// Cắt ngang thì địch mất lượt kế. Chiêu 2, 3 vạch không bị né. push: trận chủ tướng đẩy lùi thanh hành động của địch. (Luật ở battle.js)
 export const SKILLS = {
   // cost: điểm linh khí, 12 = 1 vạch
-  liet_hoa:    { name: 'Liệt Hỏa Trảm', cost: 12,  desc: 'Chém 260% công.', dmg: 2.6 },
-  thieu_thanh: { name: 'Thiêu Thành',   cost: 24,  desc: 'Chém 110% công, thiêu đốt 75% công/lượt trong 3 lượt.', dmg: 1.1, dot: { kind: 'burn', mult: 0.75, turns: 3 } },
-  hoa_long:    { name: 'Hỏa Long Phá',  cost: 36, desc: 'Đòn 460% công, xuyên giáp.', dmg: 4.6, pierce: true },
-  hoi_xuan:    { name: 'Hồi Xuân',      cost: 12,  desc: 'Hồi 40% sinh lực.', heal: 0.4 },
-  thuy_thuan:  { name: 'Thủy Thuẫn',    cost: 12,  desc: 'Nhận giáp 35% sinh lực, giải mọi hiệu ứng xấu.', armor: 0.35, cleanse: true },
-  bang_phong:  { name: 'Băng Phong',    cost: 24,  desc: 'Chém 180% công, đóng băng địch 1 lượt.', dmg: 1.8, freeze: true },
+  liet_hoa:    { name: 'Liệt Hỏa Trảm', cost: 12,  desc: 'Chém 300% công. Đánh chủ tướng thì đẩy lùi thanh hành động của địch 20%.', dmg: 3, push: 0.2 },
+  thieu_thanh: { name: 'Thiêu Thành',   cost: 24,  desc: 'Phá cương và cắt ngang vận công: đánh vỡ cương khí của quái mạnh, địch chịu thêm 50% sát thương. Chém 130% công, thiêu đốt 90% công/lượt trong 3 lượt.', dmg: 1.3, dot: { kind: 'burn', mult: 0.9, turns: 3 } },
+  hoa_long:    { name: 'Hỏa Long Phá',  cost: 36, desc: 'Đoạn mạch: cắt ngang quái đang vận công (mất lượt), xuyên cả cương khí. Đòn 500% công, xuyên giáp.', dmg: 5, pierce: true },
+  hoi_xuan:    { name: 'Hồi Xuân',      cost: 12,  desc: 'Hồi 10% sinh lực.', heal: 0.1 },
+  thuy_thuan:  { name: 'Thủy Thuẫn',    cost: 12,  desc: 'Nhận giáp 12% sinh lực (đỡ được cả tuyệt kỹ), giải mọi hiệu ứng xấu.', armor: 0.12, cleanse: true },
+  bang_phong:  { name: 'Băng Phong',    cost: 24,  desc: 'Phá cương và cắt ngang vận công. Chém 180% công, đóng băng địch 1 lượt (quái mạnh vừa bị khống chế thì kháng lần kế).', dmg: 1.8, freeze: true },
   // stun: cùng luật với đóng băng (mất lượt), chỉ khác hình và chữ
-  loi_kich:    { name: 'Lôi Kích',      cost: 12,  desc: 'Lao chém 250% công, sét nổ theo nhát kiếm.', dmg: 2.5 },
-  loi_an:      { name: 'Thiên Lôi Ấn',  cost: 24,  desc: 'Sét giáng 180% công, địch tê liệt 1 lượt.', dmg: 1.8, freeze: true, stun: true },
-  van_loi:     { name: 'Vạn Lôi Phá',   cost: 36, desc: 'Mưa sét 450% công, xuyên giáp.', dmg: 4.5, pierce: true },
+  loi_kich:    { name: 'Lôi Kích',      cost: 12,  desc: 'Lao chém 280% công, sét nổ theo nhát kiếm.', dmg: 2.8 },
+  loi_an:      { name: 'Thiên Lôi Ấn',  cost: 24,  desc: 'Phá cương và cắt ngang vận công. Sét giáng 220% công, địch tê liệt 1 lượt (quái mạnh vừa bị khống chế thì kháng lần kế).', dmg: 2.2, freeze: true, stun: true },
+  van_loi:     { name: 'Vạn Lôi Phá',   cost: 36, desc: 'Đoạn mạch: cắt ngang quái đang vận công (mất lượt), xuyên cả cương khí. Mưa sét 480% công, xuyên giáp.', dmg: 4.8, pierce: true },
 };
+// Gắn Phá cương / Đoạn mạch theo số vạch, để chiêu thêm sau này tự có luật
+for (const sk of Object.values(SKILLS)) {
+  const bars = skillBars(sk);
+  sk.pha = bars === 2 && !!(sk.dmg || sk.dot || sk.freeze);
+  sk.doan = bars >= 3;
+  sk.cut = sk.pha || sk.doan || !!sk.freeze; // cắt ngang được quái đang vận công
+}
 
 // ---- Cấp độ ----
+// MAX_LEVEL: cấp trần của nội dung (bậc đồ, quái, tháp, hiệp khách, nhân vật máy). Không đổi.
+// HERO_MAX_LEVEL: cấp trần của nhân vật người chơi. Qua cấp 100 vẫn lên cấp, chỉ số vẫn tăng đều mỗi cấp như cũ,
+// nhưng kinh nghiệm cần tăng vọt (xem xpToNext); trần 300 để số không phình quá lớn (cấp 299 cần khoảng 100 tỉ).
 export const MAX_LEVEL = 100;
+export const HERO_MAX_LEVEL = 300;
 // Kinh nghiệm lên cấp ≈ (3 + 0,06·cấp) trận quân thường cùng cấp (một trận được khoảng 30 + 4,8·cấp kể cả ô kinh nghiệm):
 // cấp 10 khoảng 4 trận, cấp 50 khoảng 6 trận, cấp 99 khoảng 9 trận.
-export function xpToNext(level) { return Math.round((3 + 0.06 * level) * (30 + 4.8 * level)); }
+// Từ cấp 100 trở đi: lên 101 cần gấp 5 lần mức 99→100 (khoảng 45 trận), mỗi cấp sau cần thêm 8% (nhân dồn):
+// cấp 110 cần gấp 11 lần, cấp 130 gấp 50 lần, cấp 150 gấp 234 lần mức 99→100.
+export const XP_OVER_MULT = 5;
+export const XP_OVER_GROW = 1.08;
+export function xpToNext(level) {
+  if (level < MAX_LEVEL) return Math.round((3 + 0.06 * level) * (30 + 4.8 * level));
+  return Math.round(xpToNext(MAX_LEVEL - 1) * XP_OVER_MULT * XP_OVER_GROW ** (level - MAX_LEVEL));
+}
 
 export function statsForLevel(classId, level) {
   const c = CLASSES[classId];
@@ -337,7 +363,7 @@ export function protectTier(plus) {
 }
 // Bậc bùa chuyển cấp cần để chuyển một món đang +plus
 export const transferTier = (plus) => (plus <= 8 ? 1 : plus <= 14 ? 2 : 3);
-// Bùa chỉ bán ở chợ. Bùa bậc cao dùng thay được bùa bậc thấp. Dùng xong là mất.
+// Bùa chỉ bán ở chợ, không bao giờ là phần thưởng. Lò rèn chỉ tự dùng bùa đúng bậc; bùa bậc cao hơn dùng thay được nhưng phải do người chơi chọn. Dùng xong là mất.
 export const CHARMS = {
   bh_lam:    { name: 'Bùa bảo hộ Lam',      kind: 'protect', tier: 1, price: 5000,    color: '#4a9cff', desc: 'Xịt không tụt cấp. Dùng cho đồ đang +5 đến +7' },
   bh_tim:    { name: 'Bùa bảo hộ Tím',      kind: 'protect', tier: 2, price: 20000,   color: '#b06aff', desc: 'Xịt không tụt cấp. Dùng cho đồ đang +9 đến +11' },
@@ -522,14 +548,14 @@ export const TERRITORY_BANDS = [[1, 2], [3, 9], [10, 17], [18, 25], [26, 33], [3
 export const territoryBand = (tIndex) => TERRITORY_BANDS[Math.max(0, Math.min(TERRITORY_BANDS.length - 1, tIndex))];
 // Cấp nền của một vùng (cấp quân yếu nhất)
 export function territoryLevel(tIndex) { return territoryBand(tIndex)[0]; }
-// Ba vùng đầu được làm dễ hơn để người mới làm quen
-function easeFor(tIndex) { return [0.45, 0.65, 0.85][tIndex] || 1; }
+// Quái cấp thấp được làm dễ hơn để người mới làm quen: hệ số tăng đều theo cấp (cấp 1: 0,45 … cấp 21 trở lên: 1), không nhảy bậc giữa các vùng
+export function easeFor(level) { return Math.min(1, 0.45 + (0.55 * Math.max(0, level - 1)) / 20); }
 
 // Đội hình một vùng: 6 quân thường (3 lính gác + 3 quân tuần/thú dữ), 1 phó tướng giữ cổng, 1 chủ tướng
 export function territoryRoster(tIndex) {
   const t = TERRITORIES[tIndex];
   const [lo, hi] = territoryBand(tIndex);
-  const ease = easeFor(tIndex);
+  const ease = easeFor; // theo cấp từng quân
   const beasts = TERRITORY_BEASTS[tIndex] || [];
   // 6 quân thường rải đều trong dải cấp, càng vào sâu càng mạnh
   const normals = [0, 1, 2, 3, 4, 5].map((k) => {
@@ -538,23 +564,23 @@ export function territoryRoster(tIndex) {
     if (k >= 3 && beasts.length) {
       const b = beasts[k % beasts.length];
       const mon = MONS[b];
-      return makeEnemy({ name: mon ? mon.name : BEAST_NAMES[b], level, element: (mon && mon.el) || element, tier: tIndex, ease, rank: 'normal', look: mon ? { mon: b } : { beast: b } });
+      return makeEnemy({ name: mon ? mon.name : BEAST_NAMES[b], level, element: (mon && mon.el) || element, tier: tIndex, ease: ease(level), rank: 'normal', look: mon ? { mon: b } : { beast: b } });
     }
     const archer = k % 2 === 1;
     const name = archer ? t.archer : t.minion;
-    return makeEnemy({ name, level, element, tier: tIndex, ease, rank: 'normal', look: { kind: archer ? 'archer' : 'soldier', look: (k * 3 + tIndex) % 8 } });
+    return makeEnemy({ name, level, element, tier: tIndex, ease: ease(level), rank: 'normal', look: { kind: archer ? 'archer' : 'soldier', look: (k * 3 + tIndex) % 8 } });
   });
   const elite = makeEnemy({
     name: t.elite,
-    level: hi, element: ELEM_ROTATION[(tIndex + 1) % 3], tier: tIndex, ease, rank: 'elite',
+    level: hi, element: ELEM_ROTATION[(tIndex + 1) % 3], tier: tIndex, ease: ease(hi), rank: 'elite',
     look: { kind: 'officer', look: (tIndex * 5 + 2) % 8 },
   });
   const boss = makeEnemy({
-    name: t.lord, level: hi + 1, element: t.element, tier: tIndex, ease, rank: 'boss',
+    name: t.lord, level: hi + 1, element: t.element, tier: tIndex, ease: ease(hi + 1), rank: 'boss',
     look: { kind: 'lord', look: (tIndex * 3 + 1) % 8 },
   });
   // Bản tinh anh của từng quân thường: cao hơn 2 cấp, máu dày, đánh đau, khôn hơn, rơi đồ quý
-  const champs = normals.map((n) => makeEnemy({ name: n.name, level: n.level + 2, element: n.element, tier: tIndex, ease, rank: 'champ', look: n.look }));
+  const champs = normals.map((n) => makeEnemy({ name: n.name, level: n.level + 2, element: n.element, tier: tIndex, ease: ease(n.level + 2), rank: 'champ', look: n.look }));
   return { normals, elite, boss, champs };
 }
 // Quái tinh anh: mỗi lần quân thường xuất hiện (vào vùng, hồi sinh) có CHAMP_CHANCE hoá tinh anh; mỗi vùng tối đa 1 con cùng lúc
@@ -567,15 +593,20 @@ export function stagesFor(tIndex) {
 }
 
 const RANK = {
-  // gauge: số giây để thanh hành động của địch đầy khi ta đứng yên
+  // hp, atk: hệ số máu, công so với sức quái chuẩn cùng cấp (enemyBase). Quân thường máu ×0,9 làm mốc;
+  // quái mạnh (strong: có Hộ thể cương khí, biết Vận công) máu gấp 5 (tinh anh, phó tướng), 6 (chủ tướng, Tháp chủ) lần quân thường cùng cấp
+  // (gấp 9–10 lần thì trận chủ tướng quá 100 nước). Mỗi lần ra tay đánh đau hơn quân thường (tinh anh ~1,3, phó tướng ~1,45 lần)
+  // nhưng ra tay chậm (battle.js STRONG.pace: ta đi 2 nước địch mới đi 1); chủ tướng đánh theo thanh hành động, mỗi đòn rất nặng.
+  // ult: tuyệt kỹ sau vận công, tính theo sinh lực tối đa của ta.
+  // gauge: số giây để thanh hành động của địch đầy khi ta đứng yên (trận chủ tướng)
   // stone, mat: [tỉ lệ rơi, ít nhất, nhiều nhất] viên đá / nguyên liệu; gear: tỉ lệ rơi trang bị (cực thấp)
-  normal: { hp: 0.9, atk: 1, reward: 0.45, stone: [0.35, 1, 2], mat: [0.8, 1, 3], gear: 0.003, gauge: 40, smart: 1 },
-  elite: { hp: 0.95, atk: 1, reward: 1, stone: [0.7, 1, 3], mat: [1, 3, 5], gear: 0.01, gauge: 37, smart: 2 },
-  boss: { hp: 1.15, atk: 1.05, reward: 1.5, stone: [1, 3, 5], mat: [1, 5, 8], gear: 0.03, gauge: 34, smart: 2 },
-  champ: { hp: 1.45, atk: 1.15, reward: 2.5, stone: [1, 2, 4], mat: [1, 4, 7], gear: 0.15, gauge: 40, smart: 2 }, // quái tinh anh
-  tower: { hp: 1.05, atk: 1.05, reward: 0.6, stone: null, mat: null, gear: 0, gauge: 40, smart: 2 }, // quân giữ Thông Thiên Tháp
-  ladder: { hp: 1, atk: 1, reward: 0.6, stone: null, mat: null, gear: 0, gauge: 40, smart: 2 },   // hiệp khách bảng xếp hạng
-  arena: { hp: 1, atk: 1, reward: 1, stone: null, mat: null, gear: 0, gauge: 40, smart: 2 },
+  normal: { hp: 0.9, atk: 0.33, reward: 0.45, stone: [0.35, 1, 2], mat: [0.8, 1, 3], gear: 0.003, gauge: 40, smart: 1 },
+  elite: { hp: 4.6, atk: 0.42, reward: 1, stone: [0.7, 1, 3], mat: [1, 3, 5], gear: 0.01, gauge: 60, smart: 2, strong: true, ult: 0.55 },
+  boss: { hp: 5.4, atk: 0.2, reward: 1.5, stone: [1, 3, 5], mat: [1, 5, 8], gear: 0.03, gauge: 60, smart: 2, strong: true, ult: 0.55 },
+  champ: { hp: 4.5, atk: 0.37, reward: 2.5, stone: [1, 2, 4], mat: [1, 4, 7], gear: 0.15, gauge: 60, smart: 2, strong: true, ult: 0.45 }, // quái tinh anh
+  tower: { hp: 1, atk: 0.8, reward: 0.6, stone: null, mat: null, gear: 0, gauge: 40, smart: 2 }, // quân giữ Thông Thiên Tháp (Tháp chủ dùng hạng boss)
+  ladder: { hp: 1, atk: 0.8, reward: 0.6, stone: null, mat: null, gear: 0, gauge: 40, smart: 2 },   // hiệp khách bảng xếp hạng
+  arena: { hp: 1, atk: 0.8, reward: 1, stone: null, mat: null, gear: 0, gauge: 40, smart: 2 },
 };
 
 // Luật trận: theo lượt là chính. Chỉ chủ tướng các vùng mới đánh liên tục theo thanh hành động.
@@ -590,7 +621,9 @@ export function battleMode(enemy, ctx = {}) {
 // Mô phỏng 0.15 (tools/simp.mjs, 3 hệ × 4 lượt, người chơi máy đánh khôn, có chế đồ, cường hoá):
 // đi hết 12 vùng trong 1000–1150 trận, thua 22–24% số trận, thắng quân thường cùng cấp 67–71%,
 // đánh chủ tướng ngay khi đủ cấp thì thua 58–68% (chủ tướng máu ×1,15, công ×1,05); cấp 100 đúng lúc tới Thiên Ma Điện.
-const HP_K = (L) => 1.1 * (1 - 0.0022 * L);
+// 0.16: máu mọi quái gấp đôi (HP_K 1,1 → 2,2) để trận dài, nhiều diễn biến; quân thường đánh nhẹ tay hơn (RANK.normal.atk),
+// quái mạnh máu trâu gấp nhiều lần, có cương khí và tuyệt kỹ buộc phải dùng chiêu 2, 3 vạch (xem battle.js).
+const HP_K = (L) => 2.2 * (1 - 0.0022 * L);
 const ATK_K = (L) => 5.7 * (1 - 0.0022 * L);
 export function enemyBase(level) {
   const L = level;
@@ -604,7 +637,7 @@ export const defK = (level) => 50 * Math.max(1, (15 + 0.02 * level * level) / 22
 // Lấy căn của (sức đánh × máu hiệu dụng) nên tăng đều cả công lẫn thủ mới lên nhanh.
 export function combatPower(st, level) {
   const K = defK(level);
-  const off = st.atk * (1 + Math.min(CRIT_CAP, st.crit || 0) * 0.5);
+  const off = st.atk * (1 + Math.min(CRIT_CAP, st.crit || 0) * (0.5 + (st.critDmg || 0))); // critDmg: chí mạng dư quá trần
   const dodge = dodgeChance(10 + 2 * level, st.eva || 0);
   const ehp = (st.hp * (K + st.def)) / K / (1 - dodge * 0.6);
   return Math.round(Math.sqrt(Math.max(0, off * ehp)) * 10);
@@ -644,6 +677,9 @@ export function makeEnemy({ name, level, element, boss = false, tier = 0, ease =
   const skills = isBoss || rank === 'champ' ? pool.slice(0, level >= 8 ? 3 : 2) : pool.slice(0, level >= 5 ? 2 : 1);
   return {
     name, level, element, boss: isBoss, rank: rank || (boss ? 'boss' : 'arena'), hp, atk, def, skills, champ: rank === 'champ',
+    strong: !!rk.strong, ult: rk.ult || 0, // quái mạnh: Hộ thể cương khí, Vận công rồi tung tuyệt kỹ
+    // hồi máu, giáp từ ô và chiêu (battle.js) tính theo sức quân thường trước khi gấp đôi máu: máu dày hơn nhưng hồi không nhiều hơn
+    vit: Math.round(b.hp * Math.min(rk.hp, 1) * ease * 0.5),
     crit: 0.05, gaugeTime: rk.gauge, acc: 10 + 2 * level, eva: 8 + 2 * level,
     look: look || { kind: isBoss ? 'lord' : 'soldier', look: level % 8 },
     // quân thường tính được ô rơi; đầu lĩnh, chủ tướng, hiệp khách tính thêm nước đáp của ta

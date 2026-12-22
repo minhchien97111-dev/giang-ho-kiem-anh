@@ -15,7 +15,27 @@ const RUN = 82;               // tốc độ chạy tới quái
 const VIEW = 230;              // chừng nửa màn hình quanh nhân vật: hay lảng vảng, đánh quái trong tầm này cho bạn thấy
 const NEAR_HERO = 120;        // quái cùng tầng đứng gần người chơi chừng này thì để dành cho người chơi (khác tầng: một nửa)
 const TRAIL = { hoa: '#ffae4a', loi: '#d2a8ff', thuy: '#8fe0ff' };
+const GAP = 26;                // chọn chỗ đứng / chỗ đi tới: cách người máy khác (cùng tầng) ít nhất chừng này, khỏi chồng lên nhau
+const GREET_GAP = 5000;        // chào người chơi: cả bản đồ tối đa một câu mỗi 5 giây
+const BUBBLE_NEAR = 100;       // đã có người máy khác đang nói trong khoảng này thì thôi không nói (bóng chữ không đè nhau)
+let lastGreet = -1e9;          // lần chào gần nhất (giữ qua các lần vào trận rồi quay lại bản đồ)
 const rand = (a, b) => a + Math.random() * (b - a);
+// Chỗ của người máy o: đang nhảy thì chỗ đáp, đang đi thì chỗ sẽ tới, không thì chỗ đang đứng
+const spotOf = (o) => (o.jump ? [o.jump.si, o.jump.x1] : [o.si, o.mode === 'walk' && o.walkTo != null ? o.walkTo : o.x]);
+// Dời x (trên tầng si, trong khoảng [a, z]) tới chỗ trống gần nhất, cách mọi người máy khác trong list ít nhất GAP
+export function spaced(list, b, si, x, a, z) {
+  const taken = [];
+  for (const o of list) { if (o === b) continue; const [os, ox] = spotOf(o); if (os === si) taken.push(ox); }
+  const free = (p) => taken.every((t) => Math.abs(t - p) >= GAP);
+  if (free(x)) return x;
+  for (let k = 1; k <= 16; k++) {
+    for (const sg of [1, -1]) {
+      const p = x + sg * k * (GAP / 2);
+      if (p >= a && p <= z && free(p)) return p;
+    }
+  }
+  return x; // tầng chật quá: đành đứng gần
+}
 const lerp = (a, b, k) => a + (b - a) * k;
 
 // xRange(): [trái, phải] vùng được đi (trước cổng trại khi cổng chưa mở, tránh chỗ chủ tướng)
@@ -26,7 +46,9 @@ export function createBots({ S, session, surfaces, monsters, hero, halfOf, tagH,
   const byId = new Map(roster.map((r) => [r.id, r]));
   // trạng thái chạy (vị trí, việc đang làm) giữ trong session để đánh trận xong quay lại vẫn còn; cấp và đồ lưu ở S.bots
   if (!Array.isArray(session.bots) || session.bots.length !== roster.length || session.bots.some((b) => !byId.has(b.id))) {
-    session.bots = roster.map((r, i) => spawn(r, i));
+    const made = [];
+    roster.forEach((r, i) => made.push(spawn(r, i, made)));
+    session.bots = made;
   }
   const bots = session.bots;
   for (const m of monsters) { m.bot = null; m.anim = null; m.dying = 0; }
@@ -55,12 +77,13 @@ export function createBots({ S, session, surfaces, monsters, hero, halfOf, tagH,
     });
     return out;
   }
-  function spawn(r, i) {
+  function spawn(r, i, made) {
     const list = usable();
     const plats = list.filter((u) => u.i !== 0);
     const u = (i % 3 === 2 && plats.length ? plats[Math.floor(Math.random() * plats.length)] : list.find((q) => q.i === 0)) || list[0] || { i: 0, a: 80, z: 400 };
     let x = rand(u.a, u.z);
     if (Math.abs(x - hero.x) < 90) x = clamp(x + (x < hero.x ? -110 : 110), u.a, u.z);
+    x = spaced(made, null, u.i, x, u.a, u.z);
     return { id: r.id, x, y: surfaces[u.i].y, si: u.i, facing: Math.random() < 0.5 ? -1 : 1, phase: 0, mode: 'idle', wait: rand(0.5, 3), walkTo: null, jump: null, sayIn: rand(6, 30), greetAt: 0, enhIn: rand(...BOT_ENH_EVERY) * Math.random() + 20 };
   }
   const bounds = (si) => {
@@ -69,7 +92,16 @@ export function createBots({ S, session, surfaces, monsters, hero, halfOf, tagH,
     return [Math.max(s.x + 12, lo), Math.min(s.x + s.w - 12, hi)];
   };
   const play = (o, s, d, now) => { o.anim = { s, t0: now, d }; };
-  const say = (b, text, now, dur = 3400) => { if (text) b.say = { text, t0: now, until: now + dur }; };
+  // nói một câu (bóng chữ trên đầu); người máy khác gần đó đang nói hay đang cường hoá thì thôi, trả false
+  const say = (b, text, now, dur = 3400) => {
+    if (!text) return false;
+    for (const o of bots) {
+      if (o === b || Math.abs(o.x - b.x) >= BUBBLE_NEAR || Math.abs(o.y - b.y) >= 60) continue;
+      if (o.mode === 'enh' || (o.say && now < o.say.until)) return false;
+    }
+    b.say = { text, t0: now, until: now + dur };
+    return true;
+  };
   function dust(x, y, n = 6) {
     for (let i = 0; i < n; i++) fx.push({ k: 'dust', x: x + rand(-8, 8), y: y - 2, vx: rand(-30, 30), vy: rand(-40, -15), g: 60, life: 0.5, age: 0 });
   }
@@ -125,6 +157,7 @@ export function createBots({ S, session, surfaces, monsters, hero, halfOf, tagH,
       if (u) {
         let x = rand(u.a, u.z);
         if (Math.abs(x - hero.x) < 60) x = clamp(hero.x + (x < hero.x ? -70 : 70), u.a, u.z);
+        x = spaced(bots, b, u.i, x, u.a, u.z);
         if (u.i === b.si) { b.walkTo = x; b.mode = 'walk'; return; }
         if (Math.abs(x - b.x) < 320) { leap(b, u.i, x); b.mode = 'walk'; b.walkTo = null; return; }
       }
@@ -132,7 +165,7 @@ export function createBots({ S, session, surfaces, monsters, hero, halfOf, tagH,
     const others = list.filter((u) => u.i !== b.si && Math.abs((u.a + u.z) / 2 - b.x) < 300);
     if (others.length && Math.random() < 0.28) {
       const u = others[Math.floor(Math.random() * others.length)];
-      leap(b, u.i, rand(u.a, u.z));
+      leap(b, u.i, spaced(bots, b, u.i, rand(u.a, u.z), u.a, u.z));
       b.mode = 'walk';
       b.walkTo = null;
       return;
@@ -141,7 +174,7 @@ export function createBots({ S, session, surfaces, monsters, hero, halfOf, tagH,
     let x = clamp(b.x + rand(-170, 170), a, z);
     // không dừng chân đè lên nhân vật của người chơi
     if (sameLevel(hero.y, b.y) && Math.abs(x - hero.x) < 50) x = clamp(hero.x + (x < hero.x ? -60 : 60), a, z);
-    b.walkTo = x;
+    b.walkTo = spaced(bots, b, b.si, x, a, z);
     b.mode = 'walk';
   }
   function standX(b, m) {
@@ -151,7 +184,11 @@ export function createBots({ S, session, surfaces, monsters, hero, halfOf, tagH,
     let side = b.x <= m.x ? -1 : 1;
     let x = m.x + side * gap;
     if (x < a || x > z) { side = -side; x = m.x + side * gap; }
-    return { si, x: clamp(x, a, z) };
+    // người máy khác đang đứng đúng chỗ đó (đánh con quái bên cạnh): sang phía kia của con quái nếu trống
+    x = clamp(x, a, z);
+    const busy = (p) => bots.some((o) => o !== b && spotOf(o)[0] === si && Math.abs(spotOf(o)[1] - p) < GAP);
+    if (busy(x)) { const x2 = clamp(m.x - side * gap, a, z); if (!busy(x2)) x = x2; }
+    return { si, x };
   }
   function giveUp(b, wait = rand(1, 2.5)) {
     if (b.m && b.m.bot === b) { b.m.bot = null; b.m.anim = null; }
@@ -277,13 +314,16 @@ export function createBots({ S, session, surfaces, monsters, hero, halfOf, tagH,
       if (b.mode !== 'fight' && b.mode !== 'enh') b.enhIn -= dt;
       b.sayIn -= dt;
       const heroNear = hero.ground && sameLevel(hero.y, b.y) && Math.abs(hero.x - b.x) < 70;
-      if (heroNear && (b.mode === 'idle' || b.mode === 'walk') && now - b.greetAt > 60000) {
-        b.greetAt = now;
-        b.facing = Math.sign(hero.x - b.x) || b.facing;
-        b.mode = 'idle';
-        b.wait = 2.2;
-        say(b, botLine('greet', { name: S.name }), now);
-        continue;
+      if (heroNear && (b.mode === 'idle' || b.mode === 'walk') && now - b.greetAt > 60000 && now - lastGreet > GREET_GAP) {
+        if (say(b, botLine('greet', { name: S.name }), now)) {
+          b.greetAt = now;
+          lastGreet = now;
+          b.facing = Math.sign(hero.x - b.x) || b.facing;
+          b.mode = 'idle';
+          b.wait = 2.2;
+          continue;
+        }
+        b.greetAt = now - 57000; // người bên cạnh đang nói: 3 giây nữa thử chào lại
       }
       if (b.sayIn <= 0) {
         b.sayIn = rand(30, 80);

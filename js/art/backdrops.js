@@ -1,6 +1,28 @@
 // Nền vẽ tay (Flow) cho màn đi đường và màn đánh: một ảnh toàn cảnh 4:1 mỗi vùng (trời, núi, cảnh giữa)
 // và một dải đất cắt ngang lặp được (mép trên trong suốt để cỏ nhô lên). Ảnh nạp lười, có cache.
+// Ảnh lớn (toàn cảnh 4128×1024, tranh màn chào: giải nén 10–17 MB mỗi tấm) chỉ giữ vài tấm dùng gần nhất,
+// vùng đã rời từ lâu thì bỏ khỏi bộ nhớ (quay lại thì nạp lại từ máy, rất nhanh).
 const cache = new Map();
+const BIG = /img\/canh\/(nen_|chao_|thitran)/;
+const KEEP_BIG = 3; // vùng đang đứng, vùng vừa rời và một tấm nữa (màn chào, nền trận đấu)
+let lastBig = '';
+function keepRecent(src, e) {
+  if (src === lastBig || !BIG.test(src)) return;
+  lastBig = src;
+  cache.delete(src); // đưa về cuối hàng: vừa dùng
+  cache.set(src, e);
+  let n = 0;
+  for (const k of cache.keys()) if (BIG.test(k)) n++;
+  for (const [k, v] of cache) {
+    if (n <= KEEP_BIG) break;
+    if (k === src || !BIG.test(k) || !v.ok) continue; // ảnh đang nạp dở thì để yên (có nơi đang chờ)
+    cache.delete(k);
+    v.img.onload = v.img.onerror = null;
+    v.img.src = '';
+    if (scaled && scaled.src === k) { free(scaled.c); scaled = null; }
+    n--;
+  }
+}
 export function loadImg(src) {
   let e = cache.get(src);
   if (!e) {
@@ -14,8 +36,10 @@ export function loadImg(src) {
     img.src = src;
     cache.set(src, e);
   }
+  keepRecent(src, e);
   return e;
 }
+const free = (c) => { c.width = 0; c.height = 0; };
 export const imgReady = (src) => !!(src && cache.get(src)?.ok);
 export const whenLoaded = (...srcs) => Promise.all(srcs.filter(Boolean).map((s) => loadImg(s).p));
 
@@ -56,6 +80,24 @@ export function edgeColor(src, bottom = false) {
   return col;
 }
 export const topColor = (src) => edgeColor(src, false);
+
+// Ảnh toàn cảnh thu sẵn về đúng cỡ trên màn (chỉ khi phải thu nhỏ): mỗi khung vẽ gần 1:1, khỏi thu nhỏ ảnh 4128 điểm ảnh
+// với chế độ mịn cao (rất chậm). Phóng to hoặc gần bằng thì vẽ thẳng ảnh gốc. Chỉ giữ một bản (đổi cỡ màn thì làm lại).
+let scaled = null; // { src, h, c }
+export function panoramaFor(src, img, hPx) {
+  hPx = Math.round(hPx);
+  if (!img || !img.height || typeof document === 'undefined' || hPx >= img.height * 0.9) return img;
+  if (scaled && scaled.src === src && scaled.h === hPx) return scaled.c;
+  if (scaled) free(scaled.c);
+  const c = document.createElement('canvas');
+  c.height = hPx;
+  c.width = Math.round((img.width * hPx) / img.height);
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, c.width, c.height);
+  scaled = { src, h: hPx, c };
+  return c;
+}
 
 // Vẽ ảnh toàn cảnh lặp ngang kiểu soi gương (ảnh, ảnh lật, ảnh...) để không lộ đường nối.
 // x0: độ lệch (đơn vị vẽ) đã nhân hệ số thị sai; (top, h): vị trí và chiều cao ảnh; vw: bề rộng cần phủ.
@@ -114,8 +156,10 @@ export function paintPaintedBattle(ctx, w, h, theme, groundY, pan = 0.35) {
   ctx.fillRect(0, 0, w, h);
   const hb = Math.max(groundY + 40, w / 4 + 1);
   const wb = (img.width / img.height) * hb;
-  ctx.imageSmoothingQuality = 'high';
+  ctx.save();
+  ctx.imageSmoothingQuality = 'high'; // chỉ cho ảnh nền, trả lại như cũ ngay sau đó (để lâu làm mọi hình vẽ sau chậm hẳn)
   drawPanorama(ctx, img, Math.max(0, wb - w) * pan, groundY + 40 - hb, hb, w);
+  ctx.restore();
   const hs = Math.max(140, Math.min(w * 0.42, 260));
   drawSoil(ctx, soil, 0, w, groundY, hs, h);
   return true;
