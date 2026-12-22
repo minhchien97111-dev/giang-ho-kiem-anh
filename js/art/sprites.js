@@ -5,6 +5,7 @@ import { ATLAS, BODY } from './atlas.js';
 import { WEAPON_AXIS } from './weapons.js';
 import { drawWeaponGlow, drawDivine, warmGlow, weaponColor, rainbowColor } from './glow.js';
 import { glowTier, MONS } from '../data.js';
+import { HK } from './hk.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const c01 = (v) => Math.max(0, Math.min(1, v));
@@ -27,6 +28,21 @@ export function loadSprites({ timeout = 12000, onProgress = null } = {}) {
     onProgress && onProgress(++done / FILES.length);
   };
   return Promise.race([Promise.all(FILES.map(one)).then(() => true), new Promise((r) => { setTimeout(() => r(false), timeout); })]);
+}
+// Hiệp khách vẽ một ảnh (nhân vật máy): chỉ nạp khi bản đồ cần, chưa nạp xong thì nơi gọi vẽ tạm kiểu cũ
+const hkWait = new Map();
+export function loadHK(keys) {
+  if (typeof Image === 'undefined') return Promise.resolve(false);
+  return Promise.all(keys.filter((k) => HK[k]).map((k) => {
+    const name = `hk/${k}`;
+    if (sheets.has(name)) return true;
+    if (!hkWait.has(name)) {
+      const img = new Image();
+      img.src = new URL(`../../img/${name}.webp`, import.meta.url).href;
+      hkWait.set(name, img.decode().then(() => { sheets.set(name, { lv: [img] }); return true; }, () => false));
+    }
+    return hkWait.get(name);
+  }));
 }
 // Bản thu nhỏ sẵn để hình không bị răng cưa khi vẽ nhỏ
 function level(sheet, n) {
@@ -123,6 +139,7 @@ function partOf(file, name) {
 }
 function figure(look, element) {
   if (look && look.mon) return monFigure(look.mon);
+  if (look && look.hk) return hkFigure(look.hk);
   const beast = look && look.beast;
   const kind = beast || (look && look.kind) || 'soldier';
   const key = `${kind}|${element}`;
@@ -212,6 +229,29 @@ function monFigure(name) {
   const F = {
     mon: name, M, u: M.h / h, w: M.h * (w / h), h: M.h, fly: !!M.fly, wide: M.ar > 0.9,
     P: { mon: { s, ax: 0, ay: 0, w, h, x: -w / 2, y: -h } },
+    seed: [...name].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 997, 7) / 997,
+  };
+  cache.set(key, F);
+  return F;
+}
+// Hiệp khách: đầu ở cao HK_H đơn vị như nhân vật chính, gốc đặt ở giữa hai bàn chân (vũ khí giơ sang phải nên ảnh lệch)
+export const HK_H = 70;
+function hkFigure(name) {
+  const key = `hk|${name}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const D = HK[name];
+  const s = D && sheets.get(`hk/${name}`);
+  if (!s) return null;
+  const [, ar, cx, top] = D;
+  const img = s.lv[0];
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const H = HK_H / (1 - top);
+  const M = { h: H, ar, face: [cx, top + 0.2, 0.36] };
+  const F = {
+    mon: name, M, u: H / h, w: H * (w / h), h: H, fly: false, wide: false,
+    P: { mon: { s, ax: 0, ay: 0, w, h, x: -w * cx, y: -h } },
     seed: [...name].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 997, 7) / 997,
   };
   cache.set(key, F);

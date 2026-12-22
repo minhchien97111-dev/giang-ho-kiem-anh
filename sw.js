@@ -1,7 +1,7 @@
-// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.15.6, bản 13c48e368875, 349 tệp.
+// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.15.7, bản 261f66d8b5a1, 369 tệp.
 // Mở lần đầu: tải sẵn mọi tệp. Có bản mới: chỉ tải các tệp đã đổi (so mã băm), tệp khác lấy lại từ bản cũ.
 // Khi chơi: mã (html, js, css) lấy bản mới nếu có mạng (chờ tối đa 3 giây), ảnh lấy từ máy.
-const VERSION = '13c48e368875';
+const VERSION = '261f66d8b5a1';
 const CACHE = 'giang-ho-' + VERSION;
 const FILES = {
   "./": 'ed26737903',
@@ -229,6 +229,24 @@ const FILES = {
   "img/heo_hoa.webp": '5dbc76899a',
   "img/heo_loi.webp": '779790fcbb',
   "img/heo_thuy.webp": 'cc616cef04',
+  "img/hk/hk_hoa_0.webp": 'd9b7f85668',
+  "img/hk/hk_hoa_1.webp": '5d26ddec63',
+  "img/hk/hk_hoa_2.webp": '8f81aafec6',
+  "img/hk/hk_hoa_3.webp": '2893813fb7',
+  "img/hk/hk_hoa_4.webp": '2b7f5b1d1c',
+  "img/hk/hk_hoa_5.webp": '132e1aa0e6',
+  "img/hk/hk_hoa_6.webp": '4c2d65477a',
+  "img/hk/hk_hoa_7.webp": 'd298560b87',
+  "img/hk/hk_hoa_8.webp": '9b5b244ea1',
+  "img/hk/hk_loi_0.webp": '9f39999a8a',
+  "img/hk/hk_loi_1.webp": '3a28d29dba',
+  "img/hk/hk_loi_2.webp": '9d6ea1b057',
+  "img/hk/hk_loi_3.webp": 'b3ec7c6eb7',
+  "img/hk/hk_loi_4.webp": 'b64786df6b',
+  "img/hk/hk_loi_5.webp": '60c18037af',
+  "img/hk/hk_loi_6.webp": 'e2ddfbedba',
+  "img/hk/hk_loi_7.webp": '748fe7ed6a',
+  "img/hk/hk_loi_8.webp": '5cc1f98249',
   "img/ho_hoa.webp": '7361d47586',
   "img/ho_loi.webp": 'c7f0571531',
   "img/ho_thuy.webp": '5df1009c0e',
@@ -326,19 +344,21 @@ const FILES = {
   "js/art/draw.js": 'be5f0bd0ce',
   "js/art/fx.js": '0d6874b0b7',
   "js/art/glow.js": '60ba1270d5',
+  "js/art/hk.js": 'bcd6e28fea',
   "js/art/icons.js": '6130aa101a',
   "js/art/people.js": '9b9cc70c17',
   "js/art/props.js": '8b5a4546c5',
   "js/art/scenery.js": '6f0c5829dd',
   "js/art/screens.js": 'e269606e10',
   "js/art/skillfx.js": '04960cdad4',
-  "js/art/sprites.js": '0301211930',
+  "js/art/sprites.js": 'a3d65c90b7',
   "js/art/weapons.js": '496c11faea',
   "js/art/worldmap.js": '9bad41e70d',
   "js/battle.js": 'e79a155fe0',
-  "js/battleView.js": 'd1475d376a',
+  "js/battleView.js": '6c369f118b',
   "js/board.js": '120847c86b',
   "js/boltFrame.js": 'dcc6bfcc90',
+  "js/bots.js": '51effe6fad',
   "js/data.js": 'c692581b34',
   "js/explore.js": '588651986f',
   "js/farm.js": '366bbc4270',
@@ -350,7 +370,7 @@ const FILES = {
   "js/tg.js": '5186905c55',
   "js/ui.js": '6e3e8c0b31',
   "js/update.js": '874665738e',
-  "js/version.js": 'ca5350c5eb',
+  "js/version.js": 'a983f12e98',
   "manifest.webmanifest": '9a6dc9bc3b',
   "media/giu_sang.mp4": '96acfe6c4e',
 };

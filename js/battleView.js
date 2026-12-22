@@ -172,7 +172,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   const banner = h('div', { class: 'banner' });
   const skillsEl = h('div', { class: 'skills' });
   const itemsEl = h('div', { class: 'items' });
-  const autoBtn = h('button', { class: 'btn tiny ghost auto', 'aria-pressed': 'false', onclick: () => toggleAuto() }, h('i', { class: 'auto-dot' }), 'Tự đánh');
+  const autoBtn = h('button', { class: 'btn tiny ghost auto', 'aria-pressed': 'false', onclick: () => toggleAuto(true) }, h('i', { class: 'auto-dot' }), 'Tự đánh');
   // ×2: chỉ hiện khi đang Tự đánh; nhớ lựa chọn cho các trận sau
   const fastBtn = h('button', { class: 'btn tiny ghost fast', hidden: true, 'aria-pressed': 'false', onclick: () => toggleFast() }, '×2');
   const topEl = h('div', { class: 'battle-top' },
@@ -888,8 +888,10 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
     else if (d.skill) onSkill(d.skill, true, true);
     else doSwap(d.move.a, d.move.b);
   }
-  function toggleAuto() {
+  // mine: người chơi tự bấm thì nhớ lại (S.settings.auto): đã bật thì các trận sau tự đánh luôn, tới khi bấm tắt
+  function toggleAuto(mine = false) {
     auto = !auto;
+    if (mine && S.settings) S.settings.auto = auto;
     autoBtn.classList.toggle('on', auto);
     autoBtn.setAttribute('aria-pressed', String(auto)); // đang bật thì nút sáng vàng, chữ giữ nguyên cho khỏi xuống dòng
     fastBtn.hidden = !auto;
@@ -1112,7 +1114,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   later(560, () => announce(enemy.boss ? 'Quyết chiến!' : 'Khai chiến!', enemy.boss ? 'lose' : 'extra', 1000));
   later(1300, () => say('e', enemy.boss ? SAY.boss : SAY.start, true, true));
   later(2400, () => { if (!locked && !battle.over) turnBanner(); });
-  if (ctx.farm) later(900, () => { if (!auto && !battle.over) toggleAuto(); }); // trận do treo máy: tự đánh luôn
+  if (ctx.farm || S.settings?.auto) later(900, () => { if (!auto && !battle.over) toggleAuto(); }); // treo máy, hoặc lần trước đã bật Tự đánh: tự đánh luôn
   requestAnimationFrame(frame);
 
   return battle;
