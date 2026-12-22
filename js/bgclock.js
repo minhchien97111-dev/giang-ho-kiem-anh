@@ -13,7 +13,8 @@ const TICK_MS = 33;
 
 // Điều kiện được chạy nền: mỗi hàm trả về true (cần chạy), false, hoặc 'drop' (bỏ hẳn hàm này)
 const keep = new Set();
-export function keepRunning(fn) { keep.add(fn); } // xét lại ở lần đổi trạng thái hiện/ẩn kế tiếp
+// Trả về hàm hủy: màn chơi xong thì gọi ngay. Không gọi thì cả trận cũ (tấm vẽ ~25 MB) bị giữ lại tới lần ẩn game kế tiếp.
+export function keepRunning(fn) { keep.add(fn); return () => keep.delete(fn); } // xét lại ở lần đổi trạng thái hiện/ẩn kế tiếp
 function wanted() {
   let on = false;
   for (const fn of keep) {

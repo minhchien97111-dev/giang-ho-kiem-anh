@@ -25,7 +25,7 @@ const need = (n, w) => ({
 });
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return c; };
 const sheets = new Map(); // khoá -> tờ đã ghép (lâu không dùng ở đầu)
-const KEEP = 3;
+const KEEP = 2; // bộ đang mặc và bộ vừa thay
 
 export const canWear = (n) => !!MAC[n] && typeof document !== 'undefined';
 // Nạp sẵn ảnh các món (mở bảng, vào trận khỏi thấy đổi hình giữa chừng)
@@ -116,5 +116,10 @@ export function wearSheet(n, w) {
     for (const l of o.s.lv) { l.width = 0; l.height = 0; }
     o.dead = true;
   }
+  // ảnh từng món chỉ cần cho các tờ còn giữ
+  const used = new Set();
+  out.need = Object.values(N);
+  for (const o of sheets.values()) for (const k of o.need) used.add(k);
+  for (const [k, e] of imgs) if (e.ok && !used.has(k)) { imgs.delete(k); e.img.src = ''; }
   return out;
 }

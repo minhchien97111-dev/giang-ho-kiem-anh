@@ -913,6 +913,14 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
       Object.assign(keptLayers, { key, back: null, ground: null });
     }
   }
+  // Ảnh vẽ tay đã có thì lớp cảnh vẽ bằng code (~27 MB) hết việc: trả bộ nhớ ngay
+  function dropLayers(which) {
+    const L = keptLayers[which];
+    if (!L) return;
+    for (const c of which === 'back' ? Object.values(L) : [L]) freeCanvas(c);
+    keptLayers[which] = null;
+  }
+  const waitArt = performance.now() + 1500; // mới vào vùng: ảnh nền thường nạp xong trong chớp mắt, tô tạm màu trời, khỏi dựng lớp cảnh
   const strip = (P, Hh, fn) => {
     const K = view.K;
     const c = makeCanvas(P * K, Hh * K);
@@ -1044,8 +1052,12 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     const K = view.K;
     const base = camBaseY();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (imgReady(BG)) drawBackdrop(base);
-    else {
+    if (imgReady(BG)) { drawBackdrop(base); dropLayers('back'); } else if (now < waitArt) {
+      const sky = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      mood.sky.forEach((c, i) => sky.addColorStop(i / (mood.sky.length - 1), c));
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    } else {
       const L = backLayers();
       ctx.drawImage(L.sky, 0, 0);
       // lớp xa & giữa (thị sai)
@@ -1121,7 +1133,11 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     }
     // mặt đất
     const bottom = cam.y + view.vh + 10;
-    if (!drawSoil(ctx, SOIL, x0, x1, G, SOIL_H, bottom)) {
+    if (drawSoil(ctx, SOIL, x0, x1, G, SOIL_H, bottom)) dropLayers('ground');
+    else if (now < waitArt) {
+      ctx.fillStyle = SOIL.deep;
+      ctx.fillRect(x0, G, x1 - x0, bottom - G);
+    } else {
       const GD = GROUND_STRIP.D;
       const gs = Math.floor(x0 / GROUND_STRIP.P) * GROUND_STRIP.P;
       const gl = groundLayer();

@@ -1,6 +1,7 @@
 // Điểm vào: điều hướng giữa các màn hình.
 import { keepRunning } from './bgclock.js'; // phải nạp đầu tiên: chạy nền khi cửa sổ bị che (treo máy, Tự đánh)
 import { boltFrame } from './boltFrame.js';
+import { markRun, clearRun, takeRun } from './resume.js';
 import {
   GAME_TITLE, itemName, CLASSES, ELEMENTS, ELEMENT_RULE, SKILLS, ITEMS, TERRITORIES, TITLES, SKILL_UNLOCK_LEVELS, MAX_CONSUMABLE,
   MAX_ENERGY, skillBars, ARENA_NAMES, arenaStakes, ARENA_FOES, arenaFoe, ARENA_KINDS, elementMult, ZONES, HARD_FROM, isHard, baseZone, MA_TINH, TOP_TIER, xpToNext, makeEnemy, battleMode, titleFor,
@@ -41,7 +42,8 @@ import { BUILD } from './version.js';
 import { startUpdateCheck } from './update.js';
 import { redeemCode } from './giftcode.js';
 import { newSession, startExplore, tallyFarm } from './explore.js';
-import { THEMES } from './level.js';
+import { THEMES, LEVEL_W } from './level.js';
+import { preloadTheme } from './art/backdrops.js';
 import { paintTitle } from './art/scenery.js';
 import { paintTitleArt, preloadTitleArt, titleArtReady } from './art/screens.js';
 import { preloadFx } from './art/fxkit.js';
@@ -268,10 +270,10 @@ function liveCanvas(cls, back, front, fps = 30) {
     bg.scale(dpr, dpr);
     back(bg, w, hh);
     g.drawImage(base, 0, 0);
-    if (!front) return;
+    if (!front) { base.width = 0; return; }
     let lastT = 0;
     const loop = (now) => {
-      if (!c.isConnected) return;
+      if (!c.isConnected) { c.width = base.width = 0; return; } // rời màn: trả bộ nhớ ngay
       if (now - lastT >= 1000 / fps - 2) {
         lastT = now;
         g.setTransform(1, 0, 0, 1, 0, 0);
@@ -297,6 +299,8 @@ function artCanvas(cls, ready, preload, art, code) {
 
 // ---------- Màn hình chào ----------
 function home() {
+  playing = false;
+  clearRun();
   const canvas = h('canvas', { class: 'title-canvas' });
   const wrap = h('div', { class: 'title-screen' },
     canvas,
@@ -490,6 +494,35 @@ function worldMap(selected = null) {
 
 // ---------- Hành quân ----------
 let session = null;
+// Dấu "đang chơi": trang bị tải lại giữa chừng thì boot() đưa thẳng về đúng chỗ (resume.js)
+let playing = false;
+let noTouch = false; // vừa tự vào lại để treo máy tiếp, chưa có cú chạm nào (iPhone chỉ cho giữ màn hình sáng sau một cú chạm)
+function markPlaying() {
+  if (!playing || !S || !session) return;
+  const { hero, farm, tIndex } = session;
+  markRun({ z: tIndex, x: hero.x, y: hero.y, f: hero.facing, farm: farm && farm.on ? farm : null });
+}
+setInterval(() => { if (document.visibilityState !== 'hidden' || (session && session.farm && session.farm.on)) markPlaying(); }, 3000);
+document.addEventListener('visibilitychange', markPlaying);
+function resume(run) {
+  const i = currentMap();
+  session = newSession(S, i);
+  if (run.z === i && run.x != null && run.y != null) {
+    session.hero = { x: Math.max(session.level.entranceX, Math.min(LEVEL_W - 60, run.x)), y: run.y, facing: run.f };
+    for (const m of session.monsters) if (Math.abs(m.x - session.hero.x) < 200) m.stun = 3500; // vừa vào lại: quân ở gần đứng yên một lúc
+    if (run.farm) {
+      session.farm = run.farm;
+      noTouch = true;
+      document.addEventListener('pointerdown', () => { noTouch = false; }, { once: true, capture: true });
+    }
+  }
+  goExplore(i);
+}
+// Tờ hình cần có sẵn khi vào vùng i: nhân vật chính và quân trong vùng
+const zoneLooks = (i) => {
+  const r = territoryRoster(i);
+  return [[heroLook(), S.classId], ...[...r.normals, r.elite, r.boss].map((e) => [e.look, e.element])];
+};
 // Đang treo máy thì cửa sổ bị che, thu nhỏ vẫn chạy tiếp (bgclock.js)
 keepRunning(() => !!(session && session.farm && session.farm.on));
 function goExplore(i, fresh = false) {
@@ -498,6 +531,9 @@ function goExplore(i, fresh = false) {
     session = newSession(S, i);
   }
   if (S.at !== i) { S.at = i; persist(); } // vào lại game thì ở đúng vùng này
+  playing = true;
+  markPlaying();
+  for (const [l, el] of zoneLooks(i)) loadLook(l, el);
   const gift = takeIdle(); // vừa mở lại game: nhận thưởng luyện công lúc tắt
   const c = CLASSES[S.classId];
   const openWorld = () => worldMap(isConquered(S, i) ? null : i);
@@ -2064,12 +2100,18 @@ async function boot() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // xin trình duyệt đừng tự dọn mất tiến trình
   if (S) setHaptics(S.settings.haptics);
   const tip = app.querySelector('.tagline');
+  const run = S && takeRun(); // trang vừa bị tải lại lúc đang chơi: vào thẳng bản đồ
+  const heroes = ['hoa', 'loi', 'thuy'].map((c) => [{ kind: `hero_${c}` }, c]); // ba người đứng ở màn chào
   await Promise.all([
-    loadSprites({ onProgress: (k) => { if (tip) tip.textContent = `Đang tải hình… ${Math.round(k * 100)}%`; } }),
-    S && Promise.race([loadLook(heroLook()), new Promise((r) => { setTimeout(r, 6000); })]), // đồ đang mặc
+    loadSprites({ looks: run ? zoneLooks(currentMap()) : heroes, onProgress: (k) => { if (tip) tip.textContent = `Đang tải hình… ${Math.round(k * 100)}%`; } }),
+    S && Promise.race([Promise.all([loadLook(heroLook(), S.classId), preloadTheme(THEMES[currentMap() % THEMES.length])]), new Promise((r) => { setTimeout(r, 6000); })]), // đồ đang mặc, nền của vùng
   ]);
-  home();
+  if (run) resume(run);
+  else {
+    home();
+    if (S) for (const [l, el] of zoneLooks(currentMap())) loadLook(l, el); // nạp sẵn quân của vùng để bấm Chơi tiếp là thấy ngay
+  }
   startUpdateCheck({ beforeReload: () => { if (S) persist(); } });
-  onWakeFail(() => toast('Máy không cho giữ màn hình sáng. Hãy tắt Chế độ nguồn điện thấp, hoặc vào Cài đặt › Màn hình & Độ sáng › Tự động khóa › Không bao giờ.'));
+  onWakeFail(() => toast(noTouch ? 'Game vừa tải lại, treo máy chạy tiếp. Chạm màn hình một cái để giữ máy sáng.' : 'Máy không cho giữ màn hình sáng. Hãy tắt Chế độ nguồn điện thấp, hoặc vào Cài đặt › Màn hình & Độ sáng › Tự động khóa › Không bao giờ.'));
 }
 boot();

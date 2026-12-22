@@ -216,7 +216,7 @@ function tick(now) {
   const t = now / 1000;
   for (const f of live) {
     if (!f.el.isConnected) {
-      if (f.seen || now - f.born > 3000) live.delete(f);
+      if (f.seen || now - f.born > 3000) { live.delete(f); f.cv.width = 0; f.cv.height = 0; }
       continue;
     }
     if (!f.seen || ++f.frames % 45 === 0) { if (!measure(f)) continue; }

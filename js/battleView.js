@@ -19,7 +19,7 @@ import { heroLook as wornLook } from './wear.js';
 import { iconImg, tileURL, TILE_COLOR } from './art/icons.js';
 import { createFx, createAmbient } from './art/fx.js';
 import { createSkillFx } from './art/skillfx.js';
-import { preloadFx } from './art/fxkit.js';
+import { preloadFx, onlyFx } from './art/fxkit.js';
 
 const FX_TEXT = {
   khien: (a) => `+${a} giáp`,
@@ -153,7 +153,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
   let finished = false;
   // Đang Tự đánh thì cửa sổ bị che, thu nhỏ trận vẫn đánh tiếp (bgclock.js); đánh tay thì dừng như cũ
   let shown = false;
-  keepRunning(() => {
+  const offRun = keepRunning(() => {
     if (!document.body.contains(boardEl)) return shown ? 'drop' : false;
     shown = true;
     return auto && !finished;
@@ -819,6 +819,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
 
   // ---- Tuyệt chiêu: mỗi chiêu một cảnh trong art/skillfx.js, trả về ms chờ tới lúc có tác dụng ----
   const skillFx = createSkillFx(fx, fxBack, { later, shake });
+  onlyFx(elemOf('p'), elemOf('e')); // bỏ hình chiêu của hệ không có mặt
   preloadFx(elemOf('p'), elemOf('e')); // hình chiêu của hai bên
   function playScene(id, who) {
     return skillFx.scenes[id]({
@@ -1170,8 +1171,15 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
   let grace = 1.6;      // vài giây đầu để người chơi nhìn bàn
   let wasFrozen = false;
   let autoWait = 0;
+  // Rời trận: trả ngay bộ nhớ các tấm vẽ (mỗi tấm phủ màn ~6 MB, iPhone giữ rất lâu nếu chỉ bỏ tham chiếu,
+  // đánh vài chục trận là hết bộ nhớ và máy tự tải lại trang)
+  function dispose() {
+    offRun();
+    offView();
+    for (const c of [backdrop, ambientCv, fxCv, backCv, pA.el, eA.el, petImg, cutFace.p, cutFace.e, ...wrap.querySelectorAll('canvas')]) if (c && c.width) { c.width = 0; c.height = 0; }
+  }
   function frame(t) {
-    if (!document.body.contains(boardEl)) return;
+    if (!document.body.contains(boardEl)) { dispose(); return; }
     const real = lastT ? Math.min(0.1, (t - lastT) / 1000) : 0; // rời tab thì trận đứng yên
     const dt = real * spd;
     lastT = t;

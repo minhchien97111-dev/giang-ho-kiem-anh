@@ -18,19 +18,73 @@ const easeOut = (t) => 1 - (1 - t) ** 3;
 
 // ---------- Nạp ảnh ----------
 const VARIANTS = ['hoa', 'thuy', 'loi'];
-const FILES = ['hoa', 'loi', 'thuy', ...['linh', 'cung', 'pho', 'tuong', 'heo', 'ho', 'ran'].flatMap((n) => VARIANTS.map((e) => `${n}_${e}`)), ...Object.keys(MONS).map((n) => `yeu/${n}`)];
 const sheets = new Map(); // tên tệp -> { lv: [gốc, 1/2, 1/4] }
+const urlOf = (name) => new URL(`../../img/${name}.webp`, import.meta.url).href;
 
-export function loadSprites({ timeout = 12000, onProgress = null } = {}) {
+// Tờ hình người và thú (24 tờ, mỗi tờ ~6 MB khi giải nén): chỉ nạp tờ đang cần, lâu không vẽ thì bỏ.
+// Nạp hết một lượt là ~150 MB, iPhone thiếu bộ nhớ sẽ tự tải lại trang giữa chừng.
+const atlas = new Map(); // tên tệp -> { name, lv, ok, fail, wait, at, retry }
+const KEEP_SHEETS = 8; // một vùng dùng nhiều nhất 7 tờ, thêm nhân vật chính
+const IDLE_DROP = 120000; // không vẽ tới trong 2 phút thì bỏ
+const GRACE = 4000; // vừa dùng xong thì chưa bỏ (nhân vật động vẽ tới mỗi khung hình; chân dung chỉ vẽ một lần rồi thôi)
+let sweeping = 0;
+function sheetOf(name) {
+  let s = atlas.get(name);
+  if (!s) atlas.set(name, (s = { name, lv: [], ok: false, fail: false, wait: null, at: 0, retry: 0 }));
+  return s;
+}
+function loadSheet(s) {
+  if (s.ok) return Promise.resolve(true);
+  if (s.wait) return s.wait;
+  const img = new Image();
+  img.src = urlOf(s.name);
+  s.wait = img.decode().then(() => {
+    s.lv = [img]; s.ok = true; s.fail = false; s.wait = null; s.at = performance.now();
+    dropIdle();
+    if (!sweeping) sweeping = setInterval(dropIdle, 5000);
+    return true;
+  }, () => { s.fail = true; s.wait = null; s.retry = performance.now() + 8000; return false; }); // hỏng (mất mạng): vẽ tạm kiểu cũ, lát sau thử lại
+  return s.wait;
+}
+// Đang vẽ tới tờ này: đã có thì đánh dấu vừa dùng, chưa có thì nạp
+function ready(s) {
+  const now = performance.now();
+  s.at = now;
+  if (s.ok) return true;
+  if (!s.wait && now >= s.retry) loadSheet(s);
+  return false;
+}
+function dropIdle() {
+  const now = performance.now();
+  const on = [...atlas.values()].filter((s) => s.ok).sort((a, b) => a.at - b.at);
+  let n = on.length;
+  for (const s of on) {
+    const idle = now - s.at;
+    if (idle < GRACE || (n <= KEEP_SHEETS && idle < IDLE_DROP)) break;
+    const [img, ...small] = s.lv;
+    s.ok = false;
+    s.lv = [];
+    img.src = '';
+    for (const c of small) if (c) { c.width = 0; c.height = 0; }
+    n--;
+  }
+}
+
+// Nạp trước khi vào game: mọi yêu thú (nhỏ, cả bộ ~16 MB) và tờ hình của những nhân vật sắp thấy. looks: [[look, hệ]]
+export function loadSprites({ looks = [], timeout = 12000, onProgress = null } = {}) {
   if (typeof Image === 'undefined') return Promise.resolve(false);
+  const mons = Object.keys(MONS).map((n) => `yeu/${n}`).filter((n) => !sheets.has(n));
+  const need = [...new Set(looks.map(([look, el]) => fileOf(look, el)).filter(Boolean))];
   let done = 0;
-  const one = async (name) => {
+  const step = () => onProgress && onProgress(++done / (mons.length + need.length));
+  const mon = async (name) => {
     const img = new Image();
-    img.src = new URL(`../../img/${name}.webp`, import.meta.url).href;
+    img.src = urlOf(name);
     try { await img.decode(); sheets.set(name, { lv: [img] }); } catch { /* thiếu ảnh thì dùng kiểu vẽ cũ */ }
-    onProgress && onProgress(++done / FILES.length);
+    step();
   };
-  return Promise.race([Promise.all(FILES.map(one)).then(() => true), new Promise((r) => { setTimeout(() => r(false), timeout); })]);
+  const all = [...mons.map(mon), ...need.map((n) => loadSheet(sheetOf(n)).then(step))];
+  return Promise.race([Promise.all(all).then(() => true), new Promise((r) => { setTimeout(() => r(false), timeout); })]);
 }
 // Hiệp khách vẽ một ảnh (nhân vật máy): chỉ nạp khi bản đồ cần, chưa nạp xong thì nơi gọi vẽ tạm kiểu cũ
 const hkWait = new Map();
@@ -41,7 +95,7 @@ export function loadHK(keys) {
     if (sheets.has(name)) return true;
     if (!hkWait.has(name)) {
       const img = new Image();
-      img.src = new URL(`../../img/${name}.webp`, import.meta.url).href;
+      img.src = urlOf(name);
       hkWait.set(name, img.decode().then(() => { sheets.set(name, { lv: [img] }); return true; }, () => false));
     }
     return hkWait.get(name);
@@ -134,10 +188,19 @@ const LORD_U = 0.09; // 1 đơn vị tờ gốc = 0.09 đơn vị game
 const BEASTS = { // u: đơn vị game cho 1 điểm ảnh
   boar: { name: 'heo', u: 0.122 }, tiger: { name: 'ho', u: 0.142 }, snake: { name: 'ran', u: 0.126 },
 };
+// Tên tờ hình của một nhân vật; null: không dùng tờ ghép (yêu thú, hiệp khách, dân làng)
+function fileOf(look, element) {
+  if (!look || look.mon || look.hk) return null;
+  const el = VARIANTS.includes(element) ? element : 'hoa';
+  if (look.beast) return BEASTS[look.beast] ? `${BEASTS[look.beast].name}_${el}` : null;
+  if (look.kind === 'lord') return `tuong_${el}`;
+  const W = WHOLE[look.kind || 'soldier'];
+  return W ? (W.one ? W.n : `${W.n}_${el}`) : null;
+}
 const cache = new Map();
 function partOf(file, name) {
-  const s = sheets.get(file);
-  if (!s) return null;
+  if (typeof Image === 'undefined') return null;
+  const s = sheetOf(file);
   const b = ATLAS[file.split('_')[0]][name];
   return b ? { s, ax: b[0], ay: b[1], w: b[2], h: b[3], x: b[4], y: b[5] } : null;
 }
@@ -155,8 +218,18 @@ function wearFigure(W, look, element) {
   worn.set(W.n, st.F);
   return st.F;
 }
-export const wearReady = (look) => { const W = wearsOf(look); return !W || !!wearSheet(W.n, look.wear); };
-export const loadLook = (look) => { const W = wearsOf(look); return W ? loadWear(W.n, look.wear) : Promise.resolve(false); };
+// Hình của nhân vật này đã đủ để vẽ chưa (tờ hình của hệ và ảnh các món đang mặc)
+export const wearReady = (look, element) => {
+  const W = wearsOf(look);
+  if (W && !wearSheet(W.n, look.wear)) return false;
+  const file = typeof Image === 'undefined' ? null : fileOf(look, element);
+  return !file || sheetOf(file).ok;
+};
+export const loadLook = (look, element) => {
+  const W = wearsOf(look);
+  const file = typeof Image === 'undefined' ? null : fileOf(look, element);
+  return Promise.all([W ? loadWear(W.n, look.wear) : true, file ? loadSheet(sheetOf(file)) : true]);
+};
 function figure(look, element) {
   const wear = wearsOf(look);
   if (wear) { const f = wearFigure(wear, look, element); if (f) return f; }
@@ -187,11 +260,12 @@ function figure(look, element) {
     if (ax) { F.glow = true; for (const n in F.P) if (ax[n] && F.P[n]) F.P[n].vk = { n: W.n, pc: n, axis: ax[n] }; }
   }
   if (Object.values(F.P).some((p) => !p)) return null;
+  F.sh = Object.values(F.P)[0].s;
   F.seed = [...key].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 997, 7) / 997; // lệch nhịp chớp mắt giữa các nhân vật
   cache.set(key, F);
   return F;
 }
-export const hasSprite = (look, element) => !!figure(look, element);
+export const hasSprite = (look, element) => { const F = figure(look, element); return !!F && !(F.sh && F.sh.fail); };
 
 // ---------- Thú dữ: đổi dáng kèm co giãn ----------
 function drawBeast(g, F, state, t, p, phase) {
@@ -619,6 +693,7 @@ function deviceScale(g) {
 export function drawSprite(g, look, element, o = {}) {
   const F = figure(look, element);
   if (!F) return false;
+  if (F.sh && !ready(F.sh)) return !F.sh.fail; // tờ hình đang nạp (một thoáng): chưa vẽ gì; nạp hỏng thì vẽ kiểu cũ
   const { t = 0, state = 'idle', p = 0, phase = 0, facing = 1, enh = 0, aura = 0 } = o;
   const wTier = enh > 0 && F.glow ? glowTier(enh) : 0;
   // sáng toàn thân của hình một ảnh (hiệp khách, yêu thú): trận bát quái, hạt sáng vẽ theo hệ toạ độ nhân vật như hình ghép

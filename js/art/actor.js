@@ -27,7 +27,7 @@ let ticking = false;
 function tick(now) {
   for (const a of live) {
     if (!a.el.isConnected) {
-      if (a.seen || now - a.born > 3000) live.delete(a);
+      if (a.seen || now - a.born > 3000) { live.delete(a); a.el.width = 0; a.el.height = 0; } // đã rời trang: trả bộ nhớ ngay
       continue;
     }
     a.seen = true;
@@ -177,6 +177,6 @@ export function portrait(look, element, size = 64, { facing = 1, state = 'idle',
     drawFigure(g, look, element, { facing, t: 0.4, state, p });
   };
   paint();
-  if (!wearReady(look)) loadLook(look).then((ok) => { if (ok && wearReady(look)) paint(); }); // ảnh món đang mặc nạp xong thì vẽ lại
+  if (!wearReady(look, element)) loadLook(look, element).then(paint); // tờ hình, ảnh món đang mặc nạp xong thì vẽ lại
   return el;
 }

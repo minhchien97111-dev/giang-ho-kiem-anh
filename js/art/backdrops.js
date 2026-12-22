@@ -4,7 +4,7 @@
 // vùng đã rời từ lâu thì bỏ khỏi bộ nhớ (quay lại thì nạp lại từ máy, rất nhanh).
 const cache = new Map();
 const BIG = /img\/canh\/(nen_|chao_|thitran)/;
-const KEEP_BIG = 3; // vùng đang đứng, vùng vừa rời và một tấm nữa (màn chào, nền trận đấu)
+const KEEP_BIG = 2; // vùng đang đứng và một tấm nữa (màn chào, nền trận đấu, vùng vừa rời)
 let lastBig = '';
 function keepRecent(src, e) {
   if (src === lastBig || !BIG.test(src)) return;
@@ -40,6 +40,14 @@ export function loadImg(src) {
   return e;
 }
 const free = (c) => { c.width = 0; c.height = 0; };
+// Bỏ hẳn một ảnh đã nạp (cần lại thì nạp lại từ máy)
+export function dropImg(src) {
+  const e = cache.get(src);
+  if (!e || !e.ok) return;
+  cache.delete(src);
+  e.img.onload = e.img.onerror = null;
+  e.img.src = '';
+}
 export const imgReady = (src) => !!(src && cache.get(src)?.ok);
 export const whenLoaded = (...srcs) => Promise.all(srcs.filter(Boolean).map((s) => loadImg(s).p));
 

@@ -1,6 +1,6 @@
 // Đồ nghề chung cho cảnh tuyệt chiêu ba hệ, vẽ bằng hình tay (Flow) ở img/fx: nổ, sóng đất, lửa/điện/nước bám đất, cột, trận đồ, vệt chém.
 // Ảnh chưa nạp xong thì phần hình bỏ qua, chiêu vẫn còn chớp sáng và tia bắn.
-import { loadImg } from './backdrops.js';
+import { loadImg, dropImg } from './backdrops.js';
 
 export const TAU = Math.PI * 2;
 export const rnd = (a, b) => a + Math.random() * (b - a);
@@ -24,6 +24,10 @@ export function preloadFx(...els) {
   if (typeof Image === 'undefined') return Promise.resolve();
   const names = [...new Set(els)].flatMap((e) => Object.keys(SHEET[e] || {}));
   return Promise.all(names.map((n) => loadImg(fxSrc(n)).p.then((i) => i?.decode?.().catch(() => {}))));
+}
+// Chỉ giữ hình chiêu của các hệ này (mỗi hệ ~13 MB khi giải nén)
+export function onlyFx(...els) {
+  for (const e in SHEET) if (!els.includes(e)) for (const n in SHEET[e]) dropImg(fxSrc(n));
 }
 // Vẽ khung thứ i vào hộp w × h, điểm neo (ax, ay) đặt ở gốc toạ độ hiện tại
 export function cell(g, n, i, w, h, ax = 0.5, ay = 0.5) {
