@@ -1,4 +1,4 @@
-// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.20.1, bản 85a54dd02a80, 708 tệp.
+// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.20.2, bản a1bc2d6f4102, 708 tệp.
 // Mỗi bản game là một bộ tệp trọn vẹn trong một kho riêng (theo mã bản): game luôn chạy toàn bộ tệp của MỘT bản,
 // không bao giờ trộn mã cũ với mã mới (trộn là treo ở "Đang tải…").
 // - Mở lần đầu: tải sẵn mọi tệp trừ ảnh trang bị mặc lên người (6 tệp một lúc, hỏng thì thử lại), xong là dùng ngay.
@@ -7,7 +7,7 @@
 //   Tắt hẳn game rồi mở lại cũng được bản mới.
 // - Khi chơi: mọi tệp lấy từ kho của bản đang chạy; tệp nào lúc cài chưa tải được (chỉ có thể là ảnh, video) thì hỏi mạng rồi cất.
 // - Video giữ sáng màn hình (media/) trả đúng từng đoạn khi Safari xin theo đoạn (Range).
-const VERSION = '85a54dd02a80';
+const VERSION = 'a1bc2d6f4102';
 const PREFIX = 'ghka-';
 const CACHE = PREFIX + VERSION;
 const OLD = 'giang-ho-'; // tên kho của cách cũ (mã lấy từ mạng trước): gặp thì thay ngay, khỏi chờ bấm nút
@@ -639,14 +639,14 @@ const FILES = {
   "img/yeu/hon_don_de_quan.webp": 'a77cb31e59',
   "img/yeu/hon_don_linh.webp": '752d796d58',
   "img/yeu/hon_don_thu.webp": '8a1d55ffb6',
-  "img/yeu/hu_anh.webp": '8b5cf5b34a',
+  "img/yeu/hu_anh.webp": '43952d5f22',
   "img/yeu/hu_khong_thu.webp": 'e049f94f77',
   "img/yeu/hu_xa.webp": '87140cf6b3',
   "img/yeu/huyet_lang.webp": '02d2c92cc1',
   "img/yeu/huyet_ma.webp": '5417a010b1',
   "img/yeu/lang_vuong.webp": 'bf865ddff6',
   "img/yeu/loi_dinh.webp": 'c1571694c6',
-  "img/yeu/ma_thi.webp": '353f0de47e',
+  "img/yeu/ma_thi.webp": '2025c0aa98',
   "img/yeu/ma_vien.webp": 'ed11fa9f9c',
   "img/yeu/moc_linh.webp": '01c597f721',
   "img/yeu/moc_yeu.webp": '14a7ebb699',
@@ -657,10 +657,10 @@ const FILES = {
   "img/yeu/thai_co_ma_than.webp": '54368ae4ff',
   "img/yeu/thanh_y.webp": '062fd29646',
   "img/yeu/thiet_ngu.webp": '9c6eee090a',
-  "img/yeu/u_hon.webp": 'b7bb655034',
+  "img/yeu/u_hon.webp": '186c73ba45',
   "img/yeu/xa_yeu.webp": '0d5f9eb029',
   "img/yeu/xich_dien.webp": 'bf83e80f65',
-  "img/yeu/xuong_giap.webp": 'b5c4012511',
+  "img/yeu/xuong_giap.webp": 'fe23adfed0',
   "js/achieve.js": '7340704e5b',
   "js/art/actor.js": '18fa0ad6b1',
   "js/art/atlas.js": '0e5b964504',
@@ -696,7 +696,7 @@ const FILES = {
   "js/board.js": 'c8e5ece7e3',
   "js/boltFrame.js": '8875efb145',
   "js/bots.js": '23d3c23293',
-  "js/data.js": '7dc3fcd3d7',
+  "js/data.js": 'e422f00ae2',
   "js/device.js": '981727ad6c',
   "js/explore.js": '598748ec6a',
   "js/exploreBots.js": '0b94741cb0',
@@ -718,7 +718,7 @@ const FILES = {
   "js/talents.js": 'd1ee3e3267',
   "js/ui.js": '0f8f92ff9d',
   "js/update.js": '544ec7eb8c',
-  "js/version.js": '8ce5d4c7b4',
+  "js/version.js": 'f28588324e',
   "js/wear.js": 'e9806647ac',
   "manifest.webmanifest": '9a6dc9bc3b',
   "media/giu_sang.mp4": '96acfe6c4e',
