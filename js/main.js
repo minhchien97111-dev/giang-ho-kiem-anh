@@ -15,7 +15,7 @@ import {
   allGear, findGear, gearStats, gearLines, pointsLeft, pointsTotal, addPoints, autoPoints, resetPoints,
   setCounts, setBonus, craftCheck, craft, dismantle, totalMats, powerOf as heroPower, ladderTargets,
 } from './state.js';
-import { farmCfg, saveFarmCfg, setWake, FARM_LOSS_STOP } from './farm.js';
+import { farmCfg, saveFarmCfg, setWake, onWakeFail, FARM_LOSS_STOP } from './farm.js';
 import { ACHIEVEMENTS, ACH_GROUPS, achProgress, checkAchievements, achClaimable, claimAchievement } from './achieve.js';
 import { loadGame, saveGame, deleteSave, exportCode, importCode } from './save.js';
 import { initTelegram, telegramUserName, setBack, hasNativeBack, haptic, setHaptics, inTelegram, onViewChange } from './tg.js';
@@ -1470,5 +1470,6 @@ async function boot() {
   await loadSprites({ onProgress: (k) => { if (tip) tip.textContent = `Đang tải hình… ${Math.round(k * 100)}%`; } });
   home();
   startUpdateCheck({ beforeReload: () => { if (S) persist(); } });
+  onWakeFail(() => toast('Máy không cho giữ màn hình sáng. Hãy tắt Chế độ nguồn điện thấp, hoặc vào Cài đặt › Màn hình & Độ sáng › Tự động khóa › Không bao giờ.'));
 }
 boot();

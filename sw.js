@@ -1,7 +1,7 @@
-// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.15.5, bản 58885070e72c, 348 tệp.
+// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.15.6, bản 13c48e368875, 349 tệp.
 // Mở lần đầu: tải sẵn mọi tệp. Có bản mới: chỉ tải các tệp đã đổi (so mã băm), tệp khác lấy lại từ bản cũ.
 // Khi chơi: mã (html, js, css) lấy bản mới nếu có mạng (chờ tối đa 3 giây), ảnh lấy từ máy.
-const VERSION = '58885070e72c';
+const VERSION = '13c48e368875';
 const CACHE = 'giang-ho-' + VERSION;
 const FILES = {
   "./": 'ed26737903',
@@ -341,17 +341,18 @@ const FILES = {
   "js/boltFrame.js": 'dcc6bfcc90',
   "js/data.js": 'c692581b34',
   "js/explore.js": '588651986f',
-  "js/farm.js": '4c90d4b862',
+  "js/farm.js": '366bbc4270',
   "js/level.js": 'd8649d00d2',
-  "js/main.js": '79b1ee541c',
+  "js/main.js": '0a767162f7',
   "js/rng.js": 'ac7004acd1',
   "js/save.js": '121e43778b',
   "js/state.js": 'ba9bc310aa',
   "js/tg.js": '5186905c55',
   "js/ui.js": '6e3e8c0b31',
   "js/update.js": '874665738e',
-  "js/version.js": 'e978074e62',
+  "js/version.js": 'ca5350c5eb',
   "manifest.webmanifest": '9a6dc9bc3b',
+  "media/giu_sang.mp4": '96acfe6c4e',
 };
 const SCOPE = new URL(self.registration.scope);
 const keyOf = (path) => new URL(path + '?v=' + FILES[path], SCOPE).href;

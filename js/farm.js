@@ -77,20 +77,88 @@ export function autoDecide(b) {
   return m ? { move: m } : null;
 }
 
-// Giữ màn hình sáng khi treo máy (Screen Wake Lock; máy không hỗ trợ thì thôi). Mở lại app thì xin lại.
+// Giữ màn hình sáng khi treo máy. Dùng hai cách cùng lúc cho chắc:
+// 1. Screen Wake Lock (khoá giữ sáng của trình duyệt).
+// 2. Trên iPhone, hoặc khi máy từ chối cách 1: phát lặp một đoạn phim 4 giây, nhỏ 2px, có tiếng câm (game/media/giu_sang.mp4).
+//    iPhone đang phát phim có tiếng thì không tự tắt màn hình. Phim không được để loop (WebKit coi phim loop là ảnh nền, vẫn cho tắt), nên gần hết thì tua lại.
+//    Lần phát đầu phải nằm trong một cú chạm (nút Bắt đầu); về sau phát lại không cần chạm nữa.
+// Máy có thể nhả khoá bất cứ lúc nào (khoá máy, ra màn hình chính…), nên mở lại app, mỗi lần chạm vào game, và cứ 20 giây đều xin lại.
 let wantWake = false;
 let lock = null;
-export async function setWake(on) {
+let asking = false;
+let lockFail = '';
+let vid = null;
+let vidFail = '';
+let warned = false;
+let notice = null;
+const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+/** fn(lý do) được gọi một lần khi cả hai cách đều không giữ được màn hình sáng */
+export function onWakeFail(fn) { notice = fn; }
+/** Trạng thái hiện tại: 'off' | 'lock' | 'video' | 'fail' */
+export function wakeState() {
+  if (!wantWake) return 'off';
+  if (lock) return 'lock';
+  if (vid && !vid.paused) return 'video';
+  return 'fail';
+}
+function askLock() {
+  if (lock || asking || typeof navigator === 'undefined' || !navigator.wakeLock) return;
+  asking = true;
+  navigator.wakeLock.request('screen').then((l) => {
+    asking = false;
+    lockFail = '';
+    if (!wantWake) { l.release().catch(() => {}); return; }
+    lock = l;
+    l.addEventListener('release', () => { if (lock === l) lock = null; });
+  }, (e) => {
+    asking = false;
+    lockFail = (e && e.name) || 'lỗi';
+    if (wantWake && !IOS) playVid(); // máy từ chối khoá: chuyển sang cách phát phim
+    check();
+  });
+}
+function playVid() {
+  if (typeof document === 'undefined') return;
+  if (!vid) {
+    vid = document.createElement('video');
+    vid.src = 'media/giu_sang.mp4';
+    vid.setAttribute('playsinline', '');
+    vid.setAttribute('aria-hidden', 'true');
+    vid.preload = 'auto';
+    vid.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1';
+    vid.addEventListener('timeupdate', () => { if (vid.currentTime > 3) vid.currentTime = 0.2; });
+    vid.addEventListener('ended', () => { if (wantWake) vid.play().catch(() => {}); });
+    document.body.appendChild(vid);
+  }
+  try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch { /* máy cũ không có */ } // không làm ngắt nhạc đang nghe
+  if (!vid.paused) return;
+  const p = vid.play();
+  if (p && p.then) p.then(() => { vidFail = ''; }, (e) => { vidFail = (e && e.name) || 'lỗi'; check(); });
+}
+function check() {
+  if (!wantWake || warned || !notice) return;
+  const lockNo = !lock && (lockFail || typeof navigator === 'undefined' || !navigator.wakeLock);
+  const vidNo = !vid || vidFail;
+  if (lockNo && vidNo) { warned = true; notice(lockFail || vidFail || 'không hỗ trợ'); }
+}
+/** Gọi được ở bất cứ đâu; gọi trong một cú chạm thì chắc ăn nhất */
+export function setWake(on) {
   wantWake = !!on;
-  try {
-    if (on && !lock && typeof navigator !== 'undefined' && navigator.wakeLock) {
-      lock = await navigator.wakeLock.request('screen');
-      lock.addEventListener('release', () => { lock = null; });
-    }
-    if (!on && lock) { const l = lock; lock = null; await l.release(); }
-  } catch { lock = null; }
+  if (wantWake) {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    askLock();
+    if (IOS || lockFail || typeof navigator === 'undefined' || !navigator.wakeLock) playVid();
+    setTimeout(check, 1500);
+    return;
+  }
+  warned = false;
+  if (lock) { const l = lock; lock = null; l.release().catch(() => {}); }
+  if (vid && !vid.paused) vid.pause();
 }
 if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => { if (wantWake && document.visibilityState === 'visible') setWake(true); });
+  const again = () => { if (wantWake && document.visibilityState === 'visible') setWake(true); };
+  document.addEventListener('visibilitychange', again);
+  document.addEventListener('pointerdown', again, true); // mỗi cú chạm là một dịp xin lại (trình duyệt dễ cho hơn khi có chạm)
+  setInterval(again, 20000);
 }
 
