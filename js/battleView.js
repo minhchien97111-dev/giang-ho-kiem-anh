@@ -17,7 +17,8 @@ import { PET_H, PET_W } from './art/pets.js';
 import { hasSprite, strikeGap } from './art/chars.js';
 import { iconImg, tileURL, TILE_COLOR } from './art/icons.js';
 import { createFx, createAmbient } from './art/fx.js';
-import { createSkillFx, tintedCopy } from './art/skillfx.js';
+import { createSkillFx } from './art/skillfx.js';
+import { preloadFx } from './art/fxkit.js';
 
 const FX_TEXT = {
   khien: (a) => `+${a} giáp`,
@@ -167,7 +168,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
   const pA = createActor(heroLook, battle.p.element, { unit: 2, facing: 1, enh: wPlus, aura: glowTier(S.equip.armor?.plus || 0) }); // áo cường hoá: sáng toàn thân
   const strikeColor = (who) => (who === 'p' && wTier ? weaponColor(wTier, Math.random()) : ELEM_COLOR[elemOf(who)]);
   const eA = createActor(eLook, battle.e.element, { unit: 2, facing: -1, aura: foeGlow(enemy) }); // quái mạnh sáng toàn thân
-  for (const A of [pA, eA]) { const raw = A.play; A.play = (st, ms = 450) => raw(st, ms / spd); } // múa nhanh theo tốc độ trận
+  for (const A of [pA, eA]) { const raw = A.play; A.play = (st, ms = 450, o) => raw(st, ms / spd, o); } // múa nhanh theo tốc độ trận
   const pActor = h('div', { class: 'actor player' }, pA.el);
   // Hộ thể cương khí: vỏ sáng vàng quanh người (CSS .actor.guarded::after); vận công: dấu đỏ trên đầu đếm nhịp
   const chargeMark = h('div', { class: 'charge-mark' }, h('b', {}, 'Vận công'), h('span', { class: 'cm-pips' }));
@@ -545,15 +546,16 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
     tmo(() => el.remove(), 420);
   }
   // Chí mạng: rung mạnh cả màn, chớp sáng tại chỗ trúng, vòng nổ và tia sáng
-  function critBurst(target, attacker) {
+  function critBurst(target, attacker, skill = false) { // tuyệt chiêu đã có vụ nổ riêng: chớp nhỏ lại và theo màu hệ để không che hình
     const p = bodyAt(target, 0.5);
     const s = Math.max(60, foot[target].h);
+    const c = skill ? ELEM_COLOR[elemOf(attacker)] : '#9dff7a';
     critQuake(attacker === 'p' ? 1 : -1, attacker === 'p' ? 24 : 20);
-    screenFlash('crit', p);
-    fx.flash(p.x, p.y, s * 1.05, '#f4ffd8', { life: 0.3 });
-    fx.ring(p.x, p.y, s * 0.95, '#9dff7a', { life: 0.5, width: 8 });
+    screenFlash(skill ? `crit ${elemOf(attacker)}` : 'crit', p);
+    fx.flash(p.x, p.y, s * (skill ? 0.5 : 1.05), skill ? c : '#f4ffd8', { life: 0.3 });
+    fx.ring(p.x, p.y, s * 0.95, c, { life: 0.5, width: 8 });
     fx.ring(p.x, p.y, s * 0.6, '#ffffff', { life: 0.36, width: 4, delay: 0.06 });
-    fx.sparks(p.x, p.y, '#d8ff9a', 28, { speed: 400, size: 5, g: 120, life: 0.62 });
+    fx.sparks(p.x, p.y, skill ? c : '#d8ff9a', skill ? 16 : 28, { speed: 400, size: 5, g: 120, life: 0.62 });
     haptic('crit');
   }
   // Lời thoại trong bong bóng
@@ -581,11 +583,11 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
 
   // Ra đòn: cận chiến thì lao tới sát đối thủ rồi lùi về, đánh xa thì bắn. Trúng sau IMPACT ms.
   const dash = { p: null, e: null };
-  function attackMove(who) {
+  function attackMove(who, { bare = false } = {}) { // bare: không vẽ vệt vung vũ khí (chiêu có vệt riêng)
     const tgt = otherOf(who);
     const color = strikeColor(who);
     const reach = reachOf[who];
-    animOf(who).play('attack', reach === 'melee' ? 560 : 480);
+    animOf(who).play('attack', reach === 'melee' ? 560 : 480, { bare });
     if (reach !== 'melee') {
       // nhân vật bằng ảnh: phép rời đầu trượng đâm thẳng ra trước, tên rời dây cung ngang vai; kiểu vẽ cũ giơ trượng lên cao
       const img = hasSprite(who === 'p' ? heroLook : eLook, elemOf(who));
@@ -667,7 +669,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
     }
     animOf(target).play('hit', 480);
     pulse(actorOf(target), 'hit', 380);
-    if (d.crit) critBurst(target, attacker);
+    if (d.crit) critBurst(target, attacker, skill);
     else if (d.rally) quake(7, 360);
     else if (!skill && (big || attacker === 'e')) shake(big ? 7 : 4);
     // thú dữ thấp người: đẩy số lên cao để không dính vào chữ bên dưới
@@ -816,14 +818,12 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
 
   // ---- Tuyệt chiêu: mỗi chiêu một cảnh trong art/skillfx.js, trả về ms chờ tới lúc có tác dụng ----
   const skillFx = createSkillFx(fx, fxBack, { later, shake });
+  preloadFx(elemOf('p'), elemOf('e')); // hình chiêu của hai bên
   function playScene(id, who) {
-    const A = animOf(who);
     return skillFx.scenes[id]({
       C: foot[who], T: foot[otherOf(who)], dir: who === 'p' ? 1 : -1,
       edge: Math.min(foot[who].x, wrap.clientWidth - foot[who].x) - 3, // khoảng cách tới mép màn hình
-      play: (st, ms) => A.play(st, ms),
-      melee: () => { attackMove(who); return IMPACT; },
-      ghost: (color) => ({ cv: tintedCopy(A.el, color), x: foot[who].x - A.originX, y: foot[who].y - A.originY, w: parseFloat(A.el.style.width), h: parseFloat(A.el.style.height) }),
+      melee: (o) => { attackMove(who, o); return IMPACT; },
     });
   }
   // Dải tên chiêu lướt ngang có mặt nhân vật. Chân dung vẽ sẵn để lúc ra chiêu không bị khựng.
@@ -862,7 +862,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
         h('div', { class: 'actor' }, portrait(eLook, battle.e.element, eA.el.offsetHeight, { state, p, facing: -1 }))]));
     fxLayer.append(ghosts);
     fxCv.style.opacity = backCv.style.opacity = 0.012;
-    skillFx.warm(wrap.clientWidth / 2, foot.p.y, Math.max(60, foot.p.h * 0.6));
+    skillFx.warm(wrap.clientWidth / 2, foot.p.y, Math.max(60, foot.p.h * 0.6), new Set([elemOf('p'), elemOf('e')]));
     tmo(() => { ghosts.remove(); fx.clear(); fxBack.clear(); fxCv.style.opacity = backCv.style.opacity = ''; }, 520);
   }
 
@@ -874,7 +874,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
     showBanner(`${battle.e.name}: ${m.name}!`, 'theirs');
     cutin('e', m.name);
     eA.play('cast', 520);
-    skillFx.aura(foot.e, ELEM_COLOR[elemOf('e')]);
+    skillFx.aura(foot.e, elemOf('e'));
     dimmer.className = `dimmer on e-${elemOf('e')}`;
     haptic('warning');
     await sleep(480);
@@ -936,13 +936,13 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
         showBanner(`${who === 'p' ? 'Bạn' : battle.e.name} dùng ${sk.name}!`, 'skill');
         cutin(who, sk.name);
         animOf(who).play('cast', 440);
-        skillFx.aura(foot[who], ELEM_COLOR[elemOf(who)]);
+        skillFx.aura(foot[who], elemOf(who));
         dimmer.className = `dimmer on e-${elemOf(who)}`;
         await sleep(400);
         const wait = playScene(ev.skillId, who);
         later(wait + 420, () => dimmer.classList.remove('on'));
         await sleep(wait);
-        if (ev.skillId === 'hoi_xuan' && sk.dmg) { fx.shot(bodyAt(who, 0.6), bodyAt(tgt, 0.5), '#7ad0ff', { size: 18, life: 0.2 }); await sleep(200); } // nhánh Thủy Kiếm
+        if (ev.skillId === 'hoi_xuan' && sk.dmg) await sleep(skillFx.dart(foot[who], foot[tgt], who === 'p' ? 1 : -1)); // nhánh Thủy Kiếm
         if (sk.dmg || ev.dodged) hitScene(ev, who, true);
         if (ev.healed) floatOn(who, `+${ev.healed}`, 'fx-sam big');
         if (ev.armorGain) { floatOn(who, `+${ev.armorGain} giáp`, 'fx-khien big'); pulse(actorOf(who), 'guard', 600); }
@@ -978,6 +978,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
         floatOn(ev.who, `-${ev.amount} ${label}`, 'fx-dot');
         pulse(actorOf(ev.who), 'hit', 380);
         animOf(ev.who).play('hit', 380);
+        if (ev.kind === 'burn') skillFx.burn(foot[ev.who]);
         if (ev.kind !== 'fatigue') fx.sparks(p.x, p.y, ev.kind === 'burn' ? '#ff8a2a' : '#9be83a', 14, { speed: 130, g: -160, size: 5, life: 0.7 });
         updatePanels(ev.snap);
         await sleep(450);

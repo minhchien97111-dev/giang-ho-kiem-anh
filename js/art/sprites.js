@@ -409,7 +409,9 @@ function stand(g, F, { breath = 0, lean = 0, y = 0, aN = 0, aF = 0, upN = 0, upF
 // Vệt đao: từ sau gáy, vòng qua đầu, bổ xuống trước mặt
 const ARC = { cx: 60, cy: -480, rl: 640, rr: 806, ry: 610, a0: Math.PI + 0.05, a1: Math.PI * 2 - 0.1, a2: Math.PI * 2 + 0.3 };
 const arcAt = (p) => (p < 0.45 ? lerp(ARC.a0, ARC.a1, easeIn(c01((p - 0.36) / 0.065))) : lerp(ARC.a1, ARC.a2, easeOut(c01((p - 0.45) / 0.07))));
+let BARE = false; // đang diễn chiêu có vệt chém riêng: khỏi vẽ vệt vung vũ khí
 function sweep(g, p, trail) {
+  if (BARE) return;
   const f = p < 0.56 ? 1 : 1 - (p - 0.56) / 0.2;
   if (p < 0.37 || f <= 0) return;
   const head = arcAt(p);
@@ -608,6 +610,7 @@ export function drawSprite(g, look, element, o = {}) {
   g.save();
   if (facing < 0) g.scale(-1, 1);
   Q = deviceScale(g) * F.u;
+  BARE = !!o.bare;
   GLOW = wTier ? { tier: wTier, t } : null;
   AURA = au ? { tier: au, t, A0 } : null;
   if (GLOW) {

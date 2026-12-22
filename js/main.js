@@ -43,12 +43,14 @@ import { newSession, startExplore, tallyFarm } from './explore.js';
 import { THEMES } from './level.js';
 import { paintTitle } from './art/scenery.js';
 import { paintTitleArt, preloadTitleArt, titleArtReady } from './art/screens.js';
+import { preloadFx } from './art/fxkit.js';
 import { MAP_IMG, WORLD_NODES } from './art/worldmap.js';
 import { makeCanvas } from './art/draw.js';
 import { makeRng, pick } from './rng.js';
 
 installOrnaments();
 preloadTiles();
+setTimeout(() => S && preloadFx(S.classId), 2500); // hình tuyệt chiêu của hệ đang chơi: nạp sau khi màn chào đã hiện (hệ của địch nạp lúc vào trận)
 
 const app = document.getElementById('app');
 const rng = makeRng(Date.now() ^ Math.floor(Math.random() * 1e9));

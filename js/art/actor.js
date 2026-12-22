@@ -89,12 +89,12 @@ export function createActor(look, element, { size = 120, unit = 0, facing = 1, s
         g.fillStyle = 'rgba(20,12,16,0.28)';
         g.fill();
       }
-      drawFigure(g, look, element, { facing: a.facing, t: T, state: st, p, phase: a.phase, enh, aura });
+      drawFigure(g, look, element, { facing: a.facing, t: T, state: st, p, phase: a.phase, enh, aura, bare: !!a.cur?.bare });
     },
-    play(state2, ms = 450) {
+    play(state2, ms = 450, { bare = false } = {}) {
       return new Promise((res) => {
         if (a.cur && a.cur.done) a.cur.done();
-        a.cur = { state: state2, ms, t0: performance.now(), done: res };
+        a.cur = { state: state2, ms, t0: performance.now(), done: res, bare };
       });
     },
     setBase(s) { a.base = s; },

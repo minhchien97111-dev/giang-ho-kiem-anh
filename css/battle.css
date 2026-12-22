@@ -212,7 +212,12 @@
 .float.tag.crit { color: #b8ff5a; font-size: 30px; -webkit-text-stroke-color: #0c3a10; letter-spacing: .5px; }
 /* chớp sáng khi chí mạng: loé trắng xanh tại chỗ trúng, tắt nhanh */
 .screen-flash { left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; opacity: 0; animation: scrflash .38s ease-out forwards; }
-.screen-flash.crit { background: radial-gradient(circle at var(--x, 50%) var(--y, 40%), rgba(255, 255, 255, .9), rgba(210, 255, 160, .4) 24%, rgba(140, 255, 110, .12) 48%, rgba(255, 255, 255, 0) 72%); }
+.screen-flash.crit { --a: 210, 255, 160; --b: 140, 255, 110; background: radial-gradient(circle at var(--x, 50%) var(--y, 40%), rgba(255, 255, 255, .9), rgba(var(--a), .4) 24%, rgba(var(--b), .12) 48%, rgba(255, 255, 255, 0) 72%); }
+/* chí mạng bằng tuyệt chiêu: chớp theo màu hệ, tâm bớt trắng để thấy hình chiêu */
+.screen-flash.crit:is(.hoa, .loi, .thuy) { background: radial-gradient(circle at var(--x, 50%) var(--y, 40%), rgba(255, 255, 255, .45), rgba(var(--a), .4) 24%, rgba(var(--b), .16) 48%, rgba(255, 255, 255, 0) 72%); }
+.screen-flash.crit.hoa { --a: 255, 200, 120; --b: 255, 130, 50; }
+.screen-flash.crit.loi { --a: 214, 180, 255; --b: 150, 90, 255; }
+.screen-flash.crit.thuy { --a: 170, 232, 255; --b: 70, 170, 255; }
 @keyframes scrflash { 0% { opacity: 0; } 14% { opacity: 1; } 100% { opacity: 0; } }
 .fx-sam { color: #8dff7a; } .fx-khien { color: #9fd8ff; } .fx-phu { color: #e6b4ff; } .fx-tien { color: #ffe05a; } .fx-ngoc { color: #7dffe6; }
 .fx-dot { color: #ffb45a; } .fx-trong { color: #ffb07a; } .fx-thuy { color: #a6ecff; } .fx-moc { color: #b8ffa0; } .fx-loi { color: #ffe96a; }
