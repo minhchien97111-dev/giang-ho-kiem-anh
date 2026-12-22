@@ -11,7 +11,9 @@ import { haptic, onViewChange } from './device.js';
 import { THEMES } from './level.js';
 import { paintBattleBackdrop } from './art/scenery.js';
 import { paintPaintedBattle, preloadTheme } from './art/backdrops.js';
-import { createActor, portrait } from './art/actor.js';
+import { createActor, createPetActor, portrait } from './art/actor.js';
+import { PETS } from './pets.js';
+import { PET_H, PET_W } from './art/pets.js';
 import { hasSprite, strikeGap } from './art/chars.js';
 import { iconImg, tileURL, TILE_COLOR } from './art/icons.js';
 import { createFx, createAmbient } from './art/fx.js';
@@ -169,9 +171,11 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
   const pActor = h('div', { class: 'actor player' }, pA.el);
   // Hộ thể cương khí: vỏ sáng vàng quanh người (CSS .actor.guarded::after); vận công: dấu đỏ trên đầu đếm nhịp
   const chargeMark = h('div', { class: 'charge-mark' }, h('b', {}, 'Vận công'), h('span', { class: 'cm-pips' }));
-  // Linh thú đi cùng, đứng trước mặt ta
-  const petImg = battle.pet ? h('img', { src: `img/linh/${battle.pet.id}.webp`, class: `pet-actor e-${battle.pet.element}`, alt: '', draggable: 'false' }) : null;
-  const petAt = { x: 0, y: 0, h: 40, max: Infinity }; // max: mép phải còn trống (nằm ngang thì có bàn cờ chắn)
+  // Linh thú đi cùng, đứng (hoặc bay) trước mặt ta
+  const petA = battle.pet ? createPetActor(battle.pet.id, { size: 40, cls: 'pet-actor' }) : null;
+  const petLift = petA ? petA.lift : 0; // con bay nhấc khỏi đất mấy phần thân
+  const petImg = petA && petA.el;
+  const petAt = { x: 0, y: 0, mid: 0, h: 40, max: Infinity }; // max: mép phải còn trống (nằm ngang thì có bàn cờ chắn)
   const eActor = h('div', { class: `actor enemy ${enemy.boss ? 'boss' : ''}` }, eA.el, chargeMark);
   const animOf = (who) => (who === 'p' ? pA : eA);
   const actorOf = (who) => (who === 'p' ? pActor : eActor);
@@ -248,10 +252,14 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
     foot[who] = mon ? { x, y, h: u * (mh * 0.9 + (eMon.fly ? 8 : 0)), w: u * Math.max(14, mw * 0.4) } : { x, y, h: beast ? u * 44 : u * 62, w: u * (beast ? 34 : 16) };
     el.style.setProperty('--fh', px(foot[who].h)); // chiều cao người: vỏ cương khí, dấu vận công
     if (who === 'p' && petImg) {
-      petAt.h = clamp(figH * 0.4, 34, 92);
-      petAt.x = Math.min(x + foot.p.w + petAt.h * 0.45, petAt.max - petAt.h * 0.55); // đứng trước mặt ta, chếch xuống một chút
+      petAt.h = clamp(figH * 0.4, 34, 92) * Math.min(1.45, PET_H[battle.pet.id] / 37);
+      const half = petAt.h * PET_W[battle.pet.id] * 0.5;
+      petAt.x = Math.min(x + foot.p.w + half * 0.9, petAt.max - half - 6); // đứng trước mặt ta, chếch xuống một chút
       petAt.y = y + 6;
-      place(petImg, { left: petAt.x, top: petAt.y, height: petAt.h });
+      petA.resize(petAt.h);
+      place(petImg, { left: petAt.x - petA.originX, top: petAt.y - petA.originY });
+      petAt.mid = petAt.y - petAt.h * (petLift + 0.5); // giữa thân
+      petImg.style.transformOrigin = `${petA.originX}px ${petA.originY - petAt.h * (petLift + 0.4)}px`;
     }
   }
 
@@ -1033,7 +1041,11 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
         break;
       case 'revive': {
         const c = bodyAt('p', 0.5);
-        announce('Bất Khuất!', 'extra', 1100);
+        announce(ev.by === 'pet' ? 'Niết Bàn!' : 'Bất Khuất!', 'extra', 1100);
+        if (ev.by === 'pet' && petImg) { // Phượng Hoàng bùng lửa đỡ dậy
+          fx.ring(petAt.x, petAt.mid, petAt.h, '#ff8a3a', { life: 0.6, width: 8 });
+          fx.shot({ x: petAt.x, y: petAt.mid }, c, '#ffb53a', { size: 20, life: 0.3 });
+        }
         fx.flash(c.x, c.y, foot.p.h, '#ffe08a', { life: 0.45 });
         fx.ring(c.x, c.y, foot.p.h * 0.9, '#ffd24a', { life: 0.6, width: 9 });
         fx.rise(foot.p.x, foot.p.y, foot.p.h * 0.6, '#ffd24a', 16);
@@ -1065,12 +1077,13 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
       case 'pet': { // linh thú ra đòn
         const color = ELEM_COLOR[battle.pet.element];
         const p = bodyAt('e', 0.5);
-        const from = { x: petAt.x, y: petAt.y - petAt.h * 0.55 };
-        const lunge = ev.id === 'xich_ho' || ev.id === 'huyen_quy'; // hai con này lao vào húc
+        const from = { x: petAt.x, y: petAt.mid };
+        const lunge = PETS[ev.id].rush; // lao vào vồ, húc; con biết bay thì bổ xuống
         const dx = lunge ? p.x - from.x - foot.e.w - petAt.h * 0.4 : petAt.h * 0.3;
+        const dy = lunge && petLift ? p.y - petAt.mid : -petAt.h * 0.25;
         petImg.animate([
-          { transform: 'translate(-50%, -100%)' }, { transform: 'translate(-50%, -100%) translate(-6px, 0) scale(.94, 1.06)', offset: 0.18 },
-          { transform: `translate(-50%, -100%) translate(${dx}px, ${-petAt.h * 0.25}px) scale(1.12)`, offset: 0.46 }, { transform: 'translate(-50%, -100%)' }], { duration: 560, easing: 'ease-in-out' });
+          { transform: 'none' }, { transform: `translate(-6px, ${lunge && PETS[ev.id].way === 'fly' ? -petAt.h * 0.3 : 0}px) scale(.94, 1.06)`, offset: 0.18 },
+          { transform: `translate(${dx}px, ${dy}px) scale(1.12)`, offset: 0.46 }, { transform: 'none' }], { duration: 560, easing: 'ease-in-out' });
         if (!lunge) later(150, () => fx.shot(from, p, color, { size: 15, life: 0.16 }));
         await sleep(300);
         fx.sparks(p.x, p.y, color, 16, { speed: 260, size: 5, g: 60, life: 0.5 });
@@ -1082,6 +1095,9 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
         if (ev.burn) floatText(p.x + 16, p.y + 8, 'Bỏng', 'fx-dot');
         if (ev.healed) floatOn('p', `+${ev.healed}`, 'fx-sam');
         if (ev.armorGain) { floatOn('p', `+${ev.armorGain} giáp`, 'fx-khien'); pulse(pActor, 'guard', 400); }
+        if (ev.cleansed) floatOn('p', 'Giải độc', 'fx-sam');
+        if (ev.held) { floatText(p.x, foot.e.y - foot.e.h * 0.9, 'Đóng băng!', 'fx-thuy'); eActor.classList.add('frozen'); eActor.classList.remove('stun'); }
+        if (ev.resisted) floatText(p.x, foot.e.y - foot.e.h * 0.9, 'Kháng băng', 'fx-guard');
         if (ev.energy) fx.orbs(from, centerOf(pPlate.enEl), '#ffd24a', 4);
         updatePanels(ev.snap);
         await sleep(220);

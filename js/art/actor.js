@@ -2,6 +2,9 @@
 import { drawFigure, spriteBox } from './chars.js';
 import { makeCanvas } from './draw.js';
 import { lookSize } from '../data.js';
+import { drawPet, preloadPet, PET_H } from './pets.js';
+import { petPose } from '../petWalk.js';
+import { PETS } from '../pets.js';
 
 // Khung bao rộng rãi để vung vũ khí không bị cắt: [trái, trên, phải, dưới] theo đơn vị nhân vật
 function boxFor(look, crop, element) {
@@ -99,6 +102,51 @@ export function createActor(look, element, { size = 120, unit = 0, facing = 1, s
     destroy() { live.delete(a); },
   };
   a.draw(performance.now());
+  live.add(a);
+  if (!ticking) { ticking = true; requestAnimationFrame(tick); }
+  return a;
+}
+
+// Linh thú động đứng riêng (trận đấu, bảng nhân vật, bảng kết quả). size: chiều cao con vật (px CSS); chân đặt tại originX, originY của canvas.
+// lift: con bay nhấc khỏi mặt đất mấy phần thân (mặc định theo cách đi của nó, con to thì tính theo cỡ thú thường), bóng vẫn nằm dưới đất.
+const PET_LIFT = { fly: 1.25, cloud: 0.7, swim: 0.22 };
+export function createPetActor(id, { size = 60, facing = 1, cheer = false, lift = ((PET_LIFT[PETS[id].way] || 0) * 37) / PET_H[id], cls = 'pet-cv' } = {}) {
+  const box = [0.95, 1.32 + lift, 0.3]; // nửa bề ngang, phần trên chân, phần dưới chân
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const el = makeCanvas(1, 1);
+  el.className = cls;
+  const g = el.getContext('2d');
+  const a = {
+    el, lift, born: performance.now(), seen: false, originX: 0, originY: 0,
+    resize(n) {
+      size = n;
+      const w = Math.round(size * box[0] * 2);
+      const hh = Math.round(size * (box[1] + box[2]));
+      el.width = w * dpr;
+      el.height = hh * dpr;
+      el.style.width = `${w}px`;
+      el.style.height = `${hh}px`;
+      a.originX = w / 2;
+      a.originY = size * box[1];
+      a.draw(performance.now());
+    },
+    draw(now) {
+      const t = now / 1000;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, el.width, el.height);
+      g.setTransform(dpr, 0, 0, dpr, a.originX * dpr, a.originY * dpr);
+      const pose = petPose(PETS[id].way, { t, cheer });
+      g.beginPath();
+      g.ellipse(0, 1, size * 0.4 * (1 - Math.min(0.5, lift * 0.35 + pose.y * 0.8)), size * 0.07, 0, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(20,12,16,0.28)';
+      g.fill();
+      g.translate(0, -lift * size);
+      drawPet(g, id, size, pose, facing, t);
+    },
+    destroy() { live.delete(a); },
+  };
+  preloadPet(id);
+  a.resize(size);
   live.add(a);
   if (!ticking) { ticking = true; requestAnimationFrame(tick); }
   return a;

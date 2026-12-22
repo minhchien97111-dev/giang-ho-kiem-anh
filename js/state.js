@@ -5,10 +5,10 @@ import {
   RARITY, CRAFT_ODDS, DROP_ODDS, CHAMP_DROP_ODDS, SET_ODDS, SETS, SET_KEYS, MAT_KEYS, MAT_GRADES, craftCost, dismantleGain, rollRarity,
   xpToNext, statsForLevel, titleFor, enhStats, enhCoins, enhChance, stoneWorth, enhFloor, protectTier, transferTier, stoneFor, mergeCoins, chestReward,
   GEAR_MAIN, SUB_KEYS, rollGear, midGear, lineRange, enhLine, refGear, combatPower,
-  LADDER_SIZE, LADDER_REACH, ladderReward, towerReward, dropTier, rerollCost, rollSub,
+  LADDER_SIZE, LADDER_REACH, ladderReward, towerReward, dropTier, rerollCost, rollSub, isHard,
 } from './data.js';
 import { skillTable, passiveOf, cleanTalents, talentAt, TALENT_LEVELS } from './talents.js';
-import { petSpec, petGain, cleanPet, petUnlocked, petLevel } from './pets.js';
+import { petSpec, petGain, petAura, petPower, petLoot, givePetLoot, towerEgg, ladderEggs, cleanPet, newPets, oldBossGift } from './pets.js';
 import { makeRng } from './rng.js';
 
 const NO_ATTR = () => ({ cl: 0, nl: 0, tp: 0, tl: 0 });
@@ -52,7 +52,7 @@ export function newGame(name, classId, look = 0) {
     // champs: quái tinh anh đã hạ; crits: đòn chí mạng; maxCombo: liên hoàn dài nhất (số đợt ăn); bigGroup: bộ to nhất; bestQ: phẩm đồ chế tốt nhất
     stats: { battles: 0, wins: 0, champs: 0, crits: 0, maxCombo: 0, bigGroup: 0, bestQ: -1 },
     talents: {},                      // nhánh kỹ năng đã chọn: { 15: 'a'|'b', 30…, 50…, 75… } (talents.js)
-    pet: { on: null, xp: {} },        // linh thú đang mang và điểm thân mật từng con (pets.js)
+    pet: newPets(),                   // linh thú: con đang mang, kinh nghiệm, sao, trứng, Linh Đan, Thú Hồn (pets.js)
     tinh: 0,                          // Ma Tinh (rơi ở Ác mộng): chế và tẩy luyện đồ cấp 110, 120
     quick: { n: QUICK_MAX, at: 0 },   // lượt Hạ nhanh còn lại lúc `at` (idle.js)
     settings: { haptics: true, fast2: false, hint: false }, // hint: đã biết cách đi trên bản đồ, khỏi nhắc nữa
@@ -139,30 +139,31 @@ export function totalStats(s) {
   const attr = attrTotals(s, eq);
   const sb = setBonus(s);
   const ps = passiveOf(s); // nội tại của hệ và nhánh kỹ năng
+  const pa = petAura(s); // hộ chủ của linh thú đang mang
   if (sb.mainP) attr[c.main] = Math.round(attr[c.main] * (1 + sb.mainP));
   const st = {
     hp: base.hp + eq.hp + (title.hp || 0),
     atk: base.atk + eq.atk + (title.atk || 0),
     def: base.def + eq.def + (title.def || 0),
     acc: base.acc, eva: base.eva,
-    crit: BASE_CRIT + (ps.crit || 0) + eq.crit + sb.crit,
+    crit: BASE_CRIT + (ps.crit || 0) + eq.crit + sb.crit + (pa.crit || 0),
   };
   for (const [k, fx] of Object.entries(c.per)) for (const [stat, v] of Object.entries(fx)) st[stat] += attr[k] * v;
-  st.atk *= 1 + sb.atkP;
+  st.atk *= (1 + sb.atkP) * (1 + (pa.atk || 0));
   st.def *= 1 + sb.defP;
-  st.hp *= 1 + sb.hpP;
+  st.hp *= (1 + sb.hpP) * (1 + (pa.hp || 0));
   for (const [k, m] of Object.entries(c.mult || {})) st[k] *= m; // hệ số riêng của hệ (data.js CLASSES.mult)
   for (const k of ['hp', 'atk', 'def', 'acc', 'eva']) st[k] = Math.round(st[k]);
   // chí mạng vượt trần không phí: mỗi 1% dư thành 1% sát thương chí mạng (Lôi về cuối game)
   st.critDmg = Math.max(0, Math.round((st.crit - CRIT_CAP) * 1000) / 1000) + (ps.critDmg || 0);
   st.crit = Math.min(CRIT_CAP, Math.round(st.crit * 1000) / 1000);
-  return { ...st, attr, coinMult: 1, xpMult: 1 };
+  return { ...st, attr, coinMult: 1 + (pa.luck || 0), xpMult: 1 + (pa.luck || 0) };
 }
 
 // Lực chiến của nhân vật (xem combatPower). Qua cấp 100 vẫn so với quân địch cấp 100 (nội dung dừng ở 100),
 // nên hằng số giảm sát thương tính theo cấp 100: lên cấp luôn làm Lực chiến tăng.
-// Nhánh kỹ năng và linh thú không nằm trong chỉ số nên nhân thêm phần đo được: mỗi nhánh đã chọn 3,5%, linh thú 10% và 0,5% mỗi cấp thân mật.
-const growPower = (s) => (1 + 0.035 * TALENT_LEVELS.filter((lv) => talentAt(s, lv)).length) * (s.pet && s.pet.on && petUnlocked(s, s.pet.on) ? 1.095 + 0.005 * petLevel(s, s.pet.on) : 1);
+// Nhánh kỹ năng và đòn của linh thú không nằm trong chỉ số nên nhân thêm phần đo được: mỗi nhánh đã chọn 3,5%, linh thú theo bậc, cấp, sao (petPower).
+const growPower = (s) => (1 + 0.035 * TALENT_LEVELS.filter((lv) => talentAt(s, lv)).length) * petPower(s);
 export const powerOf = (s) => Math.round(combatPower(totalStats(s), Math.min(s.level, MAX_LEVEL)) * growPower(s));
 // Mức cường hoá của nhân vật mẫu theo cấp (người chơi chăm cường hoá vừa phải)
 export const refPlus = (level) => Math.min(MAX_ENH, Math.floor(level / 8) + 1);
@@ -283,6 +284,14 @@ export function openChest(s, tIndex, chestId) {
   return got;
 }
 
+// Gộp phần thưởng linh thú vào kết quả trận (để bảng kết quả hiện)
+function addPetLoot(r, o) {
+  if (!o || !(o.dan || o.hon || (o.egg && (o.egg.linh || o.egg.than)))) return;
+  const p = r.pet || (r.pet = { dan: 0, hon: 0, egg: { linh: 0, than: 0 } });
+  p.dan += o.dan || 0;
+  p.hon += o.hon || 0;
+  for (const k of Object.keys(p.egg)) p.egg[k] += (o.egg && o.egg[k]) || 0;
+}
 // Áp dụng kết quả trận vào save. ctx: { kind:'campaign'|'arena', enemy, tIndex, rank, stake }
 export function applyBattleResult(s, battle, ctx, rng) {
   const win = battle.winner === 'p';
@@ -324,6 +333,8 @@ export function applyBattleResult(s, battle, ctx, rng) {
       const keys = [...MAT_KEYS].sort(() => rng() - 0.5).slice(0, 2);
       r.mats = keys.map((k) => ({ k, grade: tw.mats.grade, n: tw.mats.n }));
     }
+    const egg = towerEgg(ctx.floor);
+    if (egg) addPetLoot(r, { egg: { [egg]: 1 } });
     if (tw.gear) r.gearDrop = { id: `${SLOTS[Math.floor(rng() * SLOTS.length)]}_${tw.gear.tier}`, q: rollRarity(CHAMP_DROP_ODDS, rng) };
   }
   // Bảng xếp hạng: thắng hiệp khách xếp trên thì lấy hạng của họ; lần đầu lên hạng mới nhận bạc thưởng
@@ -331,7 +342,7 @@ export function applyBattleResult(s, battle, ctx, rng) {
     if (win && ctx.ladder < s.ladder.rank) {
       r.rankFrom = s.ladder.rank;
       r.rankTo = ctx.ladder;
-      if (ctx.ladder < s.ladder.best) { r.ladderCoins = ladderReward(s.ladder.best, ctx.ladder); r.coins += r.ladderCoins; s.ladder.best = ctx.ladder; }
+      if (ctx.ladder < s.ladder.best) { r.ladderCoins = ladderReward(s.ladder.best, ctx.ladder); r.coins += r.ladderCoins; addPetLoot(r, { egg: ladderEggs(s.ladder.best, ctx.ladder) }); s.ladder.best = ctx.ladder; }
       s.ladder.rank = ctx.ladder;
     }
     if (win) s.arena.wins++; else s.arena.losses++;
@@ -358,6 +369,9 @@ export function applyBattleResult(s, battle, ctx, rng) {
       r.conquered = true;
     }
   }
+  // Trứng, Linh Đan, Thú Hồn: rơi trên bản đồ, nhiều nhất ở chủ tướng; lần đầu dẹp yên một vùng chắc chắn có trứng
+  if (r.pet) givePetLoot(s, r.pet);
+  if (ctx.kind === 'campaign' && win) addPetLoot(r, petLoot(s, ctx.enemy.champ ? 'champ' : ctx.rank || ctx.enemy.rank, isHard(ctx.tIndex), r.conquered, rng));
   // Yêu thú phổ: quái trên bản đồ (mọi loại, kể cả phó tướng, chủ tướng) và quân giữ tháp
   if (win && ctx.kind === 'campaign') recordKill(s, ctx.enemy, stoneGrade(ctx.tIndex | 0));
   if (win && ctx.kind === 'tower' && ctx.floor) recordKill(s, ctx.enemy, towerReward(ctx.floor).stones.grade);
@@ -564,6 +578,43 @@ export function addMats(s, k, grade, n) {
   s.mats[k][g] = (s.mats[k][g] || 0) + n;
 }
 export const totalMats = (s) => MAT_KEYS.reduce((a, k) => a + s.mats[k].reduce((x, y) => x + (y || 0), 0), 0);
+// Nguyên liệu thừa: bán lấy bạc, hoặc luyện thành Linh Đan cho linh thú ăn
+export const matSell = (grade) => 3 * grade;   // bạc mỗi viên
+export const MAT_PER_DAN = 10;                 // mỗi viên cấp g được g điểm, đủ 10 điểm thành một Linh Đan
+// Nguyên liệu từ cấp 1 đến cấp `top` đang có: [{ k, grade, n }]
+export const matsUpTo = (s, top) => MAT_KEYS.flatMap((k) => s.mats[k].map((n, g) => ({ k, grade: g, n: n || 0 })).filter((m) => m.grade >= 1 && m.grade <= top && m.n > 0));
+export const matsWorth = (list) => ({
+  n: list.reduce((a, m) => a + m.n, 0),
+  coins: list.reduce((a, m) => a + m.n * matSell(m.grade), 0),
+  dan: Math.floor(list.reduce((a, m) => a + m.n * m.grade, 0) / MAT_PER_DAN),
+});
+// Cấp nguyên liệu không còn dùng cho đồ vừa cấp nhân vật (0: chưa có cấp nào thừa)
+export const oldMatGrade = (s) => Math.max(0, Math.min(MAT_GRADES, GEAR_LEVELS.filter((L) => L <= s.level).length - 1) - 1);
+// mode: 'sell' | 'dan'. Trả về { ok, n, coins, dan, undo } — undo dùng cho undoMats
+export function removeMats(s, list, mode = 'sell') {
+  const take = list.filter((m) => m.n > 0);
+  if (!take.length) return { ok: false, reason: 'Không có nguyên liệu nào' };
+  if (take.some((m) => (s.mats[m.k]?.[m.grade] || 0) < m.n)) return { ok: false, reason: 'Không đủ nguyên liệu' };
+  const w = matsWorth(take);
+  if (mode === 'dan' && !w.dan) return { ok: false, reason: 'Ít quá, chưa đủ luyện một Linh Đan' };
+  const got = { coins: mode === 'sell' ? w.coins : 0, dan: mode === 'dan' ? w.dan : 0 };
+  for (const m of take) s.mats[m.k][m.grade] -= m.n;
+  s.coins += got.coins;
+  s.pet.dan += got.dan;
+  s.updated = Date.now();
+  return { ok: true, n: w.n, ...got, undo: { mats: take.map((m) => ({ ...m })), ...got } };
+}
+export function undoMats(s, undo) {
+  if (!undo || !undo.mats) return { ok: false, reason: 'Không còn gì để hoàn tác' };
+  if (s.coins < undo.coins) return { ok: false, reason: 'Bạc nhận được đã tiêu mất, không hoàn tác được' };
+  if (s.pet.dan < undo.dan) return { ok: false, reason: 'Linh Đan nhận được đã dùng mất, không hoàn tác được' };
+  s.coins -= undo.coins;
+  s.pet.dan -= undo.dan;
+  for (const m of undo.mats) addMats(s, m.k, m.grade, m.n);
+  undo.mats = null;
+  s.updated = Date.now();
+  return { ok: true };
+}
 export function craftCheck(s, slot, t) {
   if (!SLOTS.includes(slot) || !(t >= 1 && t < GEAR_LEVELS.length)) return { ok: false, reason: 'Không chế được món này' };
   const c = craftCost(slot, t);
@@ -922,6 +973,11 @@ export function sanitize(s) {
   out.ladder = { rank: rank(s.ladder?.rank), best: rank(s.ladder?.best) };
   out.ladder.best = Math.min(out.ladder.best, out.ladder.rank);
   out.tower = { best: Math.max(0, Math.floor(+s.tower?.best || 0)) };
+  // Bản lưu từ trước khi có trứng linh thú: bù trứng cho chủ tướng, tháp chủ, thứ hạng đã đạt
+  if (!(s.pet && s.pet.egg)) {
+    const g = oldBossGift(conqueredCount(out), hardCount(out), out.tower.best, out.ladder.best);
+    if (g.linh || g.than) { givePetLoot(out, { egg: g }); out.pet.gift = g; }
+  }
   const ids = (a) => (Array.isArray(a) ? [...new Set(a.filter((x) => typeof x === 'string'))] : []);
   out.ach = { done: ids(s.ach?.done), got: ids(s.ach?.got) };
   out.bots = {};

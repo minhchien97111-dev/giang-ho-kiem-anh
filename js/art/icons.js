@@ -272,6 +272,7 @@ const PAINTED = new Set([
   'thap', 'loi_dai', 'kim_bai', 'banh_rang', 'linh_dan', 'luc_chien', 'huy_vang', 'huy_bac', 'huy_dong',
   'tu_dong', 'dong_ho', 'tam_dung', 'co_rong', // treo máy
   'ma_tinh', 'thuy_tien', 'dong_hanh', 'don_nhanh', 'den_dem', 'tay_luyen', 'ma_mon', 'nhanh_chieu', 'luoi', 'bang_khoa', 'phan_hoa', 'chieu_boss', 'o_no', 'o_quet', 'tim_thu', 'tui_dem',
+  'dan_thu', 'thu_hon', 'sao_thu', 'to_trung', 'thu_pho', 'trung_linh', 'trung_than',
 ]);
 export const isPainted = (name) => PAINTED.has(name);
 export function addPainted(...names) { for (const n of names) PAINTED.add(n); }

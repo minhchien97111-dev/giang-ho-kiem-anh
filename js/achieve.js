@@ -2,17 +2,21 @@
 // Mỗi thành tựu: id, nhóm, tên, mô tả, need (mốc), val(s) (tiến độ hiện tại), reward { coins, stone: [cấp, số viên] }.
 // Đạt một lần là giữ luôn (ghi vào s.ach.done), dù sau đó tiến độ có giảm (bán đồ, tiêu đá).
 import { TERRITORIES, HARD_FROM, LADDER_SIZE, MAX_STONE, territoryRoster, towerFoe, towerReward, stoneGrade } from './data.js';
+import { PETS, PET_IDS, PET_STAR_MAX, petUnlocked, petStar } from './pets.js';
 import { conqueredCount, hardCount, allGear, setCounts, addStones, BEAST_MILESTONES } from './state.js';
 
 const maxPlus = (s) => Math.max(0, ...allGear(s).map((g) => g.plus || 0));
 const maxSet = (s) => Math.max(0, ...Object.values(setCounts(s)));
 const topStone = (s) => { for (let g = MAX_STONE; g >= 1; g--) if ((s.stones[g] || 0) > 0) return g; return 0; };
+const petRank = (q) => (s) => PET_IDS.filter((id) => PETS[id].q === q && petUnlocked(s, id)).length; // số linh thú bậc q đã có
+const maxStar = (s) => Math.max(0, ...PET_IDS.filter((id) => petUnlocked(s, id)).map((id) => petStar(s, id)));
 const ladderClimb = (s) => LADDER_SIZE + 1 - s.ladder.best; // số hạng đã leo (hạng 1 = 100)
 
 export const ACH_GROUPS = [
   ['fight', 'Chiến đấu'],
   ['road', 'Hành tẩu'],
   ['forge', 'Rèn đúc'],
+  ['pet', 'Linh thú'],
   ['tower', 'Tháp'],
   ['arena', 'Lôi đài'],
 ];
@@ -56,6 +60,17 @@ export const ACHIEVEMENTS = [
   A('forge', 'set4', 'Nửa bộ thần trang', 'Mặc 4 món cùng một bộ', 4, maxSet, 10000, [6, 3]),
   A('forge', 'set6', 'Trọn bộ thần trang', 'Mặc đủ 6 món cùng một bộ', 6, maxSet, 40000, [9, 3]),
   A('forge', 'stone10', 'Đá thần', 'Có một viên đá 10', 10, topStone, 10000),
+
+  A('pet', 'egg1', 'Mầm sống', 'Ấp nở 1 quả trứng', 1, (s) => s.pet.hatched, 500),
+  A('pet', 'egg10', 'Bà đỡ linh thú', 'Ấp nở 10 quả trứng', 10, (s) => s.pet.hatched, 5000, [4, 3]),
+  A('pet', 'egg50', 'Vườn thú giang hồ', 'Ấp nở 50 quả trứng', 50, (s) => s.pet.hatched, 25000, [7, 3]),
+  A('pet', 'egg200', 'Vạn thú quy tông', 'Ấp nở 200 quả trứng', 200, (s) => s.pet.hatched, 120000, [10, 5]),
+  A('pet', 'petq1', 'Của hiếm', 'Có một Thú hiếm', 1, petRank(1), 2000, [3, 3]),
+  A('pet', 'petq2', 'Thú trong truyền thuyết', 'Có một Thú sử thi', 1, petRank(2), 20000, [7, 3]),
+  A('pet', 'petq3', 'Thần thú nhận chủ', 'Có một Thần thú', 1, petRank(3), 100000, [10, 5]),
+  A('pet', 'star1', 'Khai linh', 'Nâng một linh thú lên 1 sao', 1, maxStar, 2000, [3, 2]),
+  A('pet', 'star5', 'Ngũ tinh hộ chủ', `Nâng một linh thú lên ${PET_STAR_MAX} sao`, PET_STAR_MAX, maxStar, 60000, [10, 3]),
+  A('pet', 'petall', 'Bách thú chi vương', `Có đủ ${PET_IDS.length} linh thú`, PET_IDS.length, (s) => PET_IDS.filter((id) => petUnlocked(s, id)).length, 300000, [10, 10]),
 
   A('tower', 'tower10', 'Lên tháp', 'Vượt tầng 10 Thông Thiên Tháp', 10, (s) => s.tower.best, 1500, [2, 3]),
   A('tower', 'tower25', 'Nửa đường mây', 'Vượt tầng 25', 25, (s) => s.tower.best, 5000, [3, 3]),

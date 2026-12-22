@@ -1,5 +1,6 @@
 // Hạ nhanh quân yếu (khỏi vào trận) và phần thưởng khi tắt game. Không đụng DOM.
 import { territoryRoster, foePower, ZONES, MAT_KEYS } from './data.js';
+import { PET_DROPS } from './pets.js';
 import { powerOf, isConquered, applyBattleResult, addXp, addStones, addMats, QUICK_MAX } from './state.js';
 
 // ---- Hạ nhanh ----
@@ -55,6 +56,7 @@ export function idleReward(s, from, now = Date.now()) {
     stones: stone ? { grade: stone.grade, n: drop(stone) } : null,
     mats: mat ? { grade: mat.grade, n: drop(mat) } : null,
     tinh: tinh ? drop(tinh) : 0,
+    dan: isConquered(s, tIndex) ? drop({ chance: PET_DROPS.normal.dan[0], min: 1, max: 1 }) : 0, // Linh Đan
   };
 }
 // Nhận thưởng. Trả về { ...p, levelUps, mats: [{ k, grade, n }] }
@@ -66,6 +68,7 @@ export function claimIdle(s, p, rng) {
   const mats = MAT_KEYS.filter((k) => got[k]).map((k) => ({ k, grade: p.mats.grade, n: got[k] }));
   for (const m of mats) addMats(s, m.k, m.grade, m.n);
   s.tinh = (s.tinh || 0) + (p.tinh || 0);
+  s.pet.dan += p.dan || 0;
   const levelUps = addXp(s, p.xp);
   s.updated = Date.now();
   return { ...p, mats, levelUps };

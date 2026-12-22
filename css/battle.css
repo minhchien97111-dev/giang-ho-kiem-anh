@@ -283,8 +283,7 @@
 }
 
 /* ===== v0.17: linh thú, ô thần, ô bị khoá, bùa đếm ngược ===== */
-.pet-actor { position: absolute; z-index: 2; transform: translate(-50%, -100%); pointer-events: none; filter: drop-shadow(0 5px 4px rgba(10, 4, 30, .45)); animation: petBob 2.2s ease-in-out infinite; }
-@keyframes petBob { 50% { translate: 0 -4px; } }
+.pet-actor { position: absolute; z-index: 2; pointer-events: none; }
 .float.dmg.pet { font-size: 19px; }
 .st-mirror { background: #2a9ad8; color: #f0fcff; }
 .st-rage { background: #d8281e; color: #fff0e0; }

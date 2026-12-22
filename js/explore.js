@@ -15,6 +15,9 @@ import { haptic } from './device.js';
 import { farmCfg, farmWants, setWake } from './farm.js';
 import { createBots } from './exploreBots.js';
 import { createExtras } from './exploreExtras.js';
+import { PETS, petUnlocked } from './pets.js';
+import { createFollower } from './petWalk.js';
+import { createPetSprite, PET_H, PET_W } from './art/pets.js';
 
 const STEP = 1 / 120;
 const HALF = PHYS.heroW / 2;
@@ -69,6 +72,12 @@ export function tallyFarm(f, r) {
   const nm = (r.mats || []).reduce((a, m) => a + (m.n || 0), 0);
   if (nm) f.mats = (f.mats || 0) + nm;
   if (r.gear || r.gearDrop) f.gear = (f.gear || 0) + 1;
+  if (r.pet) {
+    const eggs = r.pet.egg.linh + r.pet.egg.than;
+    if (eggs) f.egg = (f.egg || 0) + eggs;
+    if (r.pet.dan) f.dan = (f.dan || 0) + r.pet.dan;
+    if (r.pet.hon) f.hon = (f.hon || 0) + r.pet.hon;
+  }
   return f;
 }
 // "Đá: 3×cấp 5, 1×cấp 6 · Nguyên liệu 4 · Đồ 1" (đá cấp thấp trước); chưa được gì thì chuỗi rỗng
@@ -79,6 +88,9 @@ export function farmLoot(f) {
   if (st.length) out.push(`Đá: ${st.map((g) => `${fmt(f.stones[g])}×cấp ${g}`).join(', ')}`);
   if (f.mats) out.push(`Nguyên liệu ${fmt(f.mats)}`);
   if (f.gear) out.push(`Đồ ${fmt(f.gear)}`);
+  if (f.egg) out.push(`Trứng ${fmt(f.egg)}`);
+  if (f.dan) out.push(`Linh Đan ${fmt(f.dan)}`);
+  if (f.hon) out.push(`Thú Hồn ${fmt(f.hon)}`);
   return out.join(' · ');
 }
 
@@ -620,6 +632,20 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     isHeroTarget: (m) => m === farmTarget || !!(auto && Math.abs(auto.targetX - m.x) < halfOf(m) + HALF + 40 && Math.abs(surfaces[auto.targetSurf].y - m.y) < 30),
   });
 
+  // ---------- Linh thú đi theo ----------
+  // Xem lại mỗi nhịp: vừa nhận linh thú ngay trên bản đồ (bấm Mang theo) thì nó hiện ra liền
+  let petId = null;
+  let pet = null;
+  let petArt = null;
+  function syncPet() {
+    const id = S.pet && S.pet.on && PETS[S.pet.on] && petUnlocked(S, S.pet.on) ? S.pet.on : null;
+    if (id === petId) return;
+    petId = id;
+    pet = id ? createFollower({ way: PETS[id].way, hero, surfaces, room: Math.max(0, (PET_H[id] * PET_W[id]) / 2 - 18), maxX: () => gateLimit() + HALF }) : null;
+    petArt = pet ? createPetSprite(id, pet) : null;
+  }
+  syncPet();
+
   // Quân bị hạ hiện lại ngay ở chỗ cũ. Nhân vật đang đứng đè lên chỗ đó thì hiện sát trước mặt (không mọc chồng lên người)
   function spawnX(m) {
     const gap = halfOf(m) + HALF + 8;
@@ -660,6 +686,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     slashes.push({ x: m.x, y: m.y - tagH(m) * 0.45, dir: hero.facing, age: 0 });
     puff(m.x, m.y, 12);
     sparkle(m.x, m.y - 24);
+    if (pet) pet.hit(m.x, m.y - 8);
     haptic('medium');
     actTarget = null;
     btnA.classList.add('hide');
@@ -995,6 +1022,22 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     ctx.fill();
   }
 
+  // mặt đứng ngay dưới một điểm (để vẽ bóng khi đang ở trên không)
+  function floorUnder(x, y) {
+    let sy = G;
+    for (const s of surfaces) if (x >= s.x && x <= s.x + s.w && s.y >= y && s.y < sy) sy = s.y;
+    return sy;
+  }
+  function petShadow() {
+    const at = pet.at();
+    const sy = floorUnder(at.x, at.y - 1);
+    const k = clamp(1 - (sy - at.y) / 160, 0.25, 1);
+    ctx.save();
+    ctx.globalAlpha = k;
+    shadow(at.x, sy, petArt.h * 0.4 * k);
+    ctx.restore();
+  }
+
   let platOrder = null;
   function draw(now) {
     const T = now / 1000;
@@ -1152,9 +1195,11 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     bots.pushActors(actors, ctx, T, now, vis);
     const hst = !hero.ground ? (hero.vy < 0 ? 'jump' : 'fall') : Math.abs(hero.vx) > 8 ? 'walk' : 'idle';
     actors.push({ x: hero.x, y: hero.y, z: 2, me: true, d: () => drawFigure(ctx, heroLook, heroEl, { facing: hero.facing, t: T, state: hst, phase: hero.phase, enh: weaponPlus, aura: armorGlow }) });
+    if (pet) { const at = pet.at(); actors.push({ x: at.x, y: at.y, z: pet.front || pet.strike ? 2.1 : 1.9, air: true, d: () => petArt.draw(ctx) }); }
     actors.sort((a, b) => a.z - b.z);
+    if (pet) petShadow();
     for (const a of actors) {
-      const onSurf = a.air || (a === actors[actors.length - 1] && !hero.ground) ? null : a.y;
+      const onSurf = a.air || (a.me && !hero.ground) ? null : a.y;
       ctx.save();
       ctx.translate(a.x, a.y);
       if (onSurf != null) shadow(0, 0, a.m && a.m.enemy.look.mon ? Math.max(12, Math.min(26, lookSize(a.m.enemy.look)[1] * 0.32)) : a.m && a.m.enemy.look.beast ? 25 : a.m && a.m.rank === 'boss' ? 20 : 14);
@@ -1164,14 +1209,14 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     }
     if (!hero.ground) {
       // bóng dưới chân khi đang nhảy
-      let sy = G;
-      for (const s of surfaces) if (hero.x >= s.x && hero.x <= s.x + s.w && s.y >= hero.y && s.y < sy) sy = s.y;
+      const sy = floorUnder(hero.x, hero.y);
       const k = clamp(1 - (sy - hero.y) / 200, 0.3, 1);
       ctx.save();
       ctx.globalAlpha = k;
       shadow(hero.x, sy, 12 * k);
       ctx.restore();
     }
+    if (petArt) petArt.drawMotes(ctx);
     extras.drawGrade(ctx, T); // ngày đêm theo giờ trên máy, đèn sáng ban đêm (tên, dấu chỉ vẽ sau nên không bị tối)
     // tên & dấu chỉ
     const conq = isConquered(S, tIndex);
@@ -1338,7 +1383,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
   }
 
   // ---------- Thời tiết, ngày đêm, rương vàng, người buôn (exploreExtras.js) ----------
-  const extras = createExtras({ S, session, level, surfaces, hero, monsters, view, cam, persist, refreshHud, gateLimit, halfOf });
+  const extras = createExtras({ S, session, level, surfaces, hero, monsters, view, cam, persist, refreshHud, gateLimit, halfOf, get pet() { return pet; }, get petArt() { return petArt; } });
 
   // ---------- Vòng lặp ----------
   // Nhịp vẽ cho đỡ tốn pin: đang chơi thì đủ khung; treo máy, hoặc ~10 giây không chạm thì ~30 khung/giây (chạm là đủ khung lại);
@@ -1386,6 +1431,8 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     if (!locked) respawn();
     if (!locked && farmOn()) farmTick(dt);
     if (!locked) bots.update(dt, now);
+    syncPet();
+    if (pet) { pet.update(dt); petArt.update(dt); }
     for (const p of fx) { p.age += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 120 * dt; }
     for (let i = fx.length - 1; i >= 0; i--) if (fx[i].age >= fx[i].life) fx.splice(i, 1);
     for (const s of slashes) s.age += dt;
@@ -1416,7 +1463,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
   if (['localhost', '127.0.0.1'].includes(location.hostname)) {
     // advance(giây): chạy mô phỏng ngay lập tức (để thử khi tab chạy nền không có requestAnimationFrame)
     const advance = (sec) => { let t = performance.now(); for (let k = 0; k < sec * 30 && running; k++) { t += 1000 / 30; simulate(1 / 30, t); } return { x: hero.x, y: hero.y, locked }; };
-    window.__explore = { hero, monsters, bots: bots.list, session, input, tapWorld, jump, isLocked: () => locked, cam, view, surfaces, advance, auto: () => auto };
+    window.__explore = { hero, get pet() { return pet; }, monsters, bots: bots.list, session, input, tapWorld, jump, isLocked: () => locked, cam, view, surfaces, advance, auto: () => auto };
     window.__explore.quickHit = quickHit;
     Object.assign(window.__explore, extras.debug); // setHour, spawnGold, spawnMerchant, weather
   }

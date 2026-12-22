@@ -170,6 +170,12 @@ export class Battle {
       events.push({ type: 'revive', who: 'p', amount: this.p.hp, snap: this.snap() });
       return false;
     }
+    if (this.p.hp <= 0 && this.e.hp > 0 && this.pet && this.pet.revive && !this.pet.used) { // Niết Bàn: Phượng Hoàng đỡ dậy một lần
+      this.pet.used = true;
+      this.p.hp = Math.max(1, Math.round(this.p.maxHp * this.pet.revive));
+      events.push({ type: 'revive', who: 'p', by: 'pet', amount: this.p.hp, snap: this.snap() });
+      return false;
+    }
     if (this.e.hp <= 0) { this.over = true; this.winner = 'p'; }
     else if (this.p.hp <= 0) { this.over = true; this.winner = 'e'; }
     if (this.over) events.push({ type: 'end', winner: this.winner });
@@ -403,6 +409,19 @@ export class Battle {
     }
     if (changed) events.push({ type: 'marks', marks: this.marks() });
   }
+  // Làm đối thủ của `who` đứng yên (đóng băng, tê liệt)
+  hold(who, fx) {
+    const foe = this.other(who);
+    const t = this.fighter(foe);
+    const tough = t.strong && !t.isPlayer;
+    if (this.mode === 'gauge') this.freezeLeft[foe] = FREEZE_SECONDS[foe] * (tough ? STRONG.freeze : 1);
+    else if (tough && t.resist > 0 && !t.status.frozen) { fx.resisted = true; return; }
+    else {
+      t.status.frozen = true;
+      if (tough) t.resist = STRONG.resist;
+    }
+    fx.held = true;
+  }
   petAct(events) {
     const { pet, p, e } = this;
     const fx = { ...this.damage('p', p.atk * pet.dmg, { source: 'pet', noDodge: true, element: pet.element, crit: pet.crit }) };
@@ -414,6 +433,8 @@ export class Battle {
     if (pet.heal) { const real = Math.min(p.maxHp - p.hp, Math.round(p.vit * pet.heal)); p.hp += real; fx.healed = real; }
     if (pet.armor) { const before = p.armor; p.armor = Math.max(before, Math.min(Math.round(p.vit * TILE_FX.cap), before + Math.round(p.vit * pet.armor))); fx.armorGain = p.armor - before; }
     if (pet.energy) { const real = Math.min(p.maxEnergy - p.energy, pet.energy); p.energy += real; fx.energy = real; }
+    if (pet.cleanse && (p.status.burn || p.status.poison)) { p.status.burn = null; p.status.poison = null; fx.cleansed = true; }
+    if (pet.stun && e.hp > 0 && this.rng() < pet.stun) this.hold('p', fx);
     events.push({ type: 'pet', who: 'p', id: pet.id, name: pet.name, act: pet.act, ...fx, snap: this.snap() });
     this.checkOver(events);
   }
@@ -677,14 +698,7 @@ export class Battle {
       else t.status.frozen = true;
     }
     // Quái mạnh vững hơn: đóng băng, tê liệt chỉ giữ chân nửa thời gian ở trận thanh hành động
-    if (sk.freeze && !missed) {
-      if (this.mode === 'gauge') this.freezeLeft[this.other(who)] = FREEZE_SECONDS[this.other(who)] * (t.strong && !t.isPlayer ? STRONG.freeze : 1);
-      else if (t.strong && !t.isPlayer && t.resist > 0 && !t.status.frozen) fx.resisted = true;
-      else {
-        t.status.frozen = true;
-        if (t.strong && !t.isPlayer) t.resist = STRONG.resist;
-      }
-    }
+    if (sk.freeze && !missed) this.hold(who, fx);
     // đòn chém nặng: trận thanh hành động thì thanh của địch bị đẩy lùi
     if (sk.push && !missed && this.mode === 'gauge' && who === 'p') { this.gauge = Math.max(0, this.gauge - sk.push); fx.push = sk.push; }
     if (sk.drain && !missed) {

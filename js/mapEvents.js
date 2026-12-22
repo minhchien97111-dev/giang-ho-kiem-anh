@@ -3,6 +3,7 @@
 // Không bao giờ thưởng hay bán bùa (bùa chỉ bán ở Chợ), người buôn không bán trang bị.
 import { ITEMS, MATS, MAT_KEYS, MAX_CONSUMABLE, MAX_STONE, MAT_GRADES, stoneGrade, matGrade, territoryBand } from './data.js';
 import { addStones, addMats } from './state.js';
+import { EGGS, GOLD_EGG, addEgg } from './pets.js';
 
 export const GOLD_LIFE = 60;            // rương vàng hiện chừng này giây rồi tan
 export const GOLD_FIRST = [150, 330];   // vào vùng chơi chừng này giây thì rương vàng đầu tiên hiện
@@ -60,7 +61,7 @@ export function zoneMatGrades(tIndex) {
   return [matGrade(lo), matGrade(hi)];
 }
 
-// Phần thưởng rương vàng: bạc, đá đúng cấp vùng, có khi thêm nguyên liệu (không bao giờ có bùa)
+// Phần thưởng rương vàng: bạc, đá đúng cấp vùng, có khi thêm nguyên liệu, trứng linh thú (không bao giờ có bùa)
 export function goldReward(tIndex, rnd = Math.random) {
   const t = Math.max(0, tIndex | 0);
   const coins = r10((150 + 90 * t) * (0.85 + rnd() * 0.4));
@@ -75,12 +76,13 @@ export function goldReward(tIndex, rnd = Math.random) {
     const n = 1 + Math.floor(t / 4) + (rnd() < 0.5 ? 1 : 0);
     mats = [{ k: a, grade, n }, { k: b, grade, n }];
   }
-  return { coins, stones, mats };
+  return { coins, stones, mats, egg: rnd() < GOLD_EGG ? 'linh' : null };
 }
 export function grantGold(s, rw) {
   s.coins += rw.coins;
   addStones(s, rw.stones.grade, rw.stones.n);
   for (const m of rw.mats || []) addMats(s, m.k, m.grade, m.n);
+  if (rw.egg) addEgg(s, rw.egg);
   s.updated = Date.now();
 }
 
@@ -89,8 +91,10 @@ export function grantGold(s, rw) {
 export const stonePrice = (g) => r10(70 * 1.9 ** (Math.max(1, Math.min(MAX_STONE, g)) - 1));
 export const matPrice = (g) => r10(50 * 1.65 ** (Math.max(1, Math.min(MAT_GRADES, g)) - 1));
 
-// Hàng của người buôn (mỗi lần ghé một khác): thuốc, rượu, đá cấp vùng và cấp kề bên, hai loại nguyên liệu cấp vùng.
-// Mỗi món: { key, kind: 'use'|'stone'|'mat', id?, grade?, mat?, name, icon, desc, list (giá niêm yết), price (giá bán), off (% bớt), left }
+export const EGG_CHANCE = 0.4; // người buôn có 40% mang theo một Trứng Linh Thú
+export const eggPrice = (tIndex) => r10(1500 + 700 * Math.max(0, tIndex));
+// Hàng của người buôn (mỗi lần ghé một khác): thuốc, rượu, đá cấp vùng và cấp kề bên, hai loại nguyên liệu cấp vùng, có khi thêm trứng.
+// Mỗi món: { key, kind: 'use'|'stone'|'mat'|'egg', id?, grade?, mat?, name, icon, desc, list (giá niêm yết), price (giá bán), off (% bớt), left }
 export function merchantStock(tIndex, rnd = Math.random) {
   const out = [];
   const off = () => [10, 12, 15][Math.floor(rnd() * 3)];
@@ -109,6 +113,7 @@ export function merchantStock(tIndex, rnd = Math.random) {
     const gr = g1 + Math.floor(rnd() * (g2 - g1 + 1));
     put({ key: `mat_${k}_${gr}`, kind: 'mat', mat: k, grade: gr, name: `${MATS[k]} cấp ${gr}`, icon: `mat_${k}`, desc: 'Nguyên liệu chế đồ ở Lò rèn', left: 3 }, matPrice(gr));
   }
+  if (rnd() < EGG_CHANCE) put({ key: 'trung', kind: 'egg', id: 'linh', name: EGGS.linh.name, icon: EGGS.linh.icon, desc: 'Ấp ở Nhân vật › Linh thú', left: 1 }, eggPrice(tIndex));
   return out;
 }
 
@@ -121,6 +126,7 @@ export function merchantBuy(s, e) {
     s.consumables[e.id] = (s.consumables[e.id] || 0) + 1;
   } else if (e.kind === 'stone') addStones(s, e.grade, 1);
   else if (e.kind === 'mat') addMats(s, e.mat, e.grade, 1);
+  else if (e.kind === 'egg') addEgg(s, e.id);
   else return { ok: false, reason: 'Không bán món này' };
   s.coins -= e.price;
   e.left--;

@@ -7,6 +7,8 @@ import { createWeather, dayGrade, localHour, paintGrade, glowSprite } from './ar
 import { drawProp2, preloadProps } from './art/props.js';
 import { loadImg } from './art/backdrops.js';
 import { drawFigure } from './art/chars.js';
+import { PET_GLOW } from './art/pets.js';
+import { EGGS } from './pets.js';
 import { sprite, blit } from './art/scenery.js';
 import { iconImg } from './art/icons.js';
 import { INK, makeCanvas, clamp, roundRectPath } from './art/draw.js';
@@ -91,7 +93,7 @@ function drawPack(g) {
   g.fillStyle = '#d8a040'; g.fill(); ink(1);
 }
 
-// o: { S, session, level, surfaces, hero, monsters, view, cam, persist, refreshHud, gateLimit, halfOf }
+// o: { S, session, level, surfaces, hero, monsters, view, cam, persist, refreshHud, gateLimit, halfOf, pet, petArt }
 export function createExtras(o) {
   const { S, session, level, surfaces, hero, monsters, view, cam } = o;
   const tIndex = level.tIndex;
@@ -145,6 +147,7 @@ export function createExtras(o) {
       line('coin', `+${fmt(rw.coins)} bạc`),
       line(`da${rw.stones.grade}`, `+${rw.stones.n} đá ${rw.stones.grade}`),
       ...(rw.mats || []).map((m) => line(`mat_${m.k}`, `+${m.n} ${MATS[m.k]} cấp ${m.grade}`)),
+      ...(rw.egg ? [line(EGGS[rw.egg].icon, `+1 ${EGGS[rw.egg].name}`)] : []),
     ]);
   }
 
@@ -191,7 +194,7 @@ export function createExtras(o) {
     const wallet = h('div', { class: 'wallet mc-wallet' });
     const list = h('div', { class: 'shop-list' });
     const have = (e) => (e.kind === 'use' ? `${S.consumables[e.id] || 0}/${MAX_CONSUMABLE}`
-      : e.kind === 'stone' ? `có ${fmt(S.stones[e.grade] || 0)}` : `có ${fmt(S.mats[e.mat]?.[e.grade] || 0)}`);
+      : e.kind === 'stone' ? `có ${fmt(S.stones[e.grade] || 0)}` : e.kind === 'egg' ? `có ${fmt(S.pet.egg[e.id] || 0)}` : `có ${fmt(S.mats[e.mat]?.[e.grade] || 0)}`);
     const row = (e) => {
       const full = e.kind === 'use' && (S.consumables[e.id] || 0) >= MAX_CONSUMABLE;
       return h('div', { class: `shop-row ${e.left ? '' : 'locked'}` },
@@ -351,6 +354,13 @@ export function createExtras(o) {
     // quầng sáng nhẹ quanh nhân vật cho dễ nhìn trong đêm
     ctx.globalAlpha = 0.2 * n;
     ctx.drawImage(glowSprite(HERO_GLOW), hero.x - 70, hero.y - 100, 140, 140);
+    if (o.pet) {
+      // linh thú toả sáng theo hệ của nó
+      const at = o.pet.at();
+      const r = o.petArt.h * (1.25 + Math.sin(T * 3) * 0.08);
+      ctx.globalAlpha = 0.42 * n;
+      ctx.drawImage(glowSprite(PET_GLOW[o.petArt.el]), at.x - r, at.y - o.petArt.h * 0.5 - r, r * 2, r * 2);
+    }
     ctx.restore();
   }
 
