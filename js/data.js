@@ -345,9 +345,11 @@ export const ENH_SAFE = [4, 8, 12, 14, 16, 18, 20];
 export const ENH_RATE = [0, 95, 90, 85, 75, 65, 60, 55, 50, 45, 40, 35, 30, 20, 17, 14, 12, 10, 9, 7, 6];   // % tối đa khi lên +n
 export const ENH_STONES = [0, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 10, 10, 10, 10];        // số đá để đạt mức tối đa
 export const stoneFor = (n) => Math.min(n, MAX_STONE);
+// Một viên đá cấp g khi lên +n đáng bao nhiêu viên đá đúng cấp: cao hơn 1 cấp gấp đôi (đúng tỉ giá hợp đá 2 → 1)
+export const stoneWorth = (g, n) => 2 ** Math.max(0, g - stoneFor(n));
 // Bạc mỗi lần cường hoá lên +n: tăng 1,38 lần mỗi cấp
 export const enhCoins = (n) => Math.round((100 * 1.38 ** (n - 1)) / 10) * 10;
-// Tỉ lệ thành công (%) khi lên +n với k viên đá
+// Tỉ lệ thành công (%) khi lên +n với đá trị giá k viên đúng cấp (stoneWorth)
 export const enhChance = (n, k) => (ENH_RATE[n] * Math.min(k, ENH_STONES[n])) / ENH_STONES[n];
 // Cấp còn lại khi xịt mà không có bùa
 export function enhFloor(plus) {
@@ -642,10 +644,19 @@ export function combatPower(st, level) {
   const ehp = (st.hp * (K + st.def)) / K / (1 - dodge * 0.6);
   return Math.round(Math.sqrt(Math.max(0, off * ehp)) * 10);
 }
-// Lực chiến đề nghị theo cấp quân địch: đường cong trơn khớp Lực chiến thực của người chơi máy lúc hạ chủ tướng
-// (tools/bosslog.mjs, 3 hệ: cấp 10 ≈ 1.800, cấp 50 ≈ 11.000, cấp 100 ≈ 30.000). Đủ mức này thì đánh chủ tướng
-// cùng cấp có cơ hội thắng tầm 35–40% mỗi lần, quân thường dễ hơn nhiều. k: hệ số theo loại địch.
-export const powerNeed = (level, k = 1) => Math.round(((500 + 110 * level + 1.9 * level * level) * k) / 10) * 10;
+// Lực chiến đề nghị theo cấp quân địch. Đo lại bằng mô phỏng ở bản 0.16.1 (sau khi trận dài hơn, quái mạnh có cương khí,
+// vận công): Lực chiến bằng mức đề nghị thì đánh chủ tướng cùng cấp thắng khoảng một nửa số trận, hơn 30% thì gần như
+// chắc thắng, kém 30% thì rất khó thắng. Ba hệ trộn đều. Giữa các mốc nội suy thẳng; quá cấp 100 kéo dài theo đoạn cuối.
+// k: hệ số theo loại địch (main.js RANK_NEED: tinh anh, phó tướng nhẹ hơn chủ tướng một chút; Lôi đài, Tháp nặng hơn).
+const NEED_AT = [[1, 330], [2, 400], [4, 650], [6, 950], [8, 1150], [15, 2700], [25, 5500], [35, 8600], [50, 13400], [70, 18900], [85, 24400], [100, 29900]];
+export function powerNeed(level, k = 1) {
+  const L = Math.max(1, +level || 1);
+  let i = 1;
+  while (i < NEED_AT.length - 1 && NEED_AT[i][0] < L) i++;
+  const [L0, v0] = NEED_AT[i - 1];
+  const [L1, v1] = NEED_AT[i];
+  return Math.round((v0 + ((v1 - v0) * (L - L0)) / (L1 - L0)) * k / 10) * 10;
+}
 
 // Lối đánh của từng loại quân: hệ số nhân vào trọng số chọn ô của AI (xem Battle.aiWeights)
 export const STYLES = {
@@ -789,6 +800,8 @@ const TOWER_LOOKS = [
 ];
 export const towerLevel = (floor) => Math.min(MAX_LEVEL, floor + 1);
 export const isTowerLord = (floor) => floor % 10 === 0;
+// Sức quân giữ tháp so với quân chuẩn: vài tầng đầu nhẹ tay như làng tân thủ
+export const towerEase = (n) => (n < 9 ? 0.55 + 0.05 * n : 1);
 export function towerFoe(floor) {
   const n = Math.max(1, floor | 0);
   const level = towerLevel(n);
@@ -800,7 +813,7 @@ export function towerFoe(floor) {
   const element = (mon && mon.el) || ELEM_ROTATION[(n * 2) % 3];
   const names = mon ? [mon.name] : TOWER_GUARDS[base.beast || base.kind];
   const name = lord ? tl.name : names[Math.floor(n / TOWER_LOOKS.length) % names.length];
-  const ease = n < 9 ? 0.55 + 0.05 * n : 1; // vài tầng đầu nhẹ tay như làng tân thủ
+  const ease = towerEase(n);
   const e = makeEnemy({ name, level, element, tier: Math.min(11, Math.floor(level / 9)), look: base, rank: lord ? 'boss' : 'tower', ease });
   const over = Math.max(0, n - 99);
   if (over) {

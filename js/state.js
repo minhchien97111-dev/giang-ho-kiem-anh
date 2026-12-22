@@ -3,7 +3,7 @@ import {
   SAVE_VERSION, CLASSES, BASE_CRIT, ITEMS, SKILL_UNLOCK_LEVELS, MAX_LEVEL, HERO_MAX_LEVEL, MAX_CONSUMABLE, TERRITORIES, stoneGrade,
   MAX_ENH, MAX_STONE, ENH_SLOTS, ENH_STONES, CHARMS, MERGE_N, MERGE_RATE, SLOTS, ATTRS, POINTS_PER_LEVEL, CRIT_CAP, GEAR_LEVELS, isGear,
   RARITY, CRAFT_ODDS, DROP_ODDS, CHAMP_DROP_ODDS, SET_ODDS, SETS, SET_KEYS, MAT_KEYS, MAT_GRADES, craftCost, dismantleGain, rollRarity,
-  xpToNext, statsForLevel, titleFor, enhStats, enhCoins, enhChance, enhFloor, protectTier, transferTier, stoneFor, mergeCoins, chestReward,
+  xpToNext, statsForLevel, titleFor, enhStats, enhCoins, enhChance, stoneWorth, enhFloor, protectTier, transferTier, stoneFor, mergeCoins, chestReward,
   GEAR_MAIN, SUB_KEYS, rollGear, midGear, lineRange, enhLine, refGear, combatPower,
   LADDER_SIZE, LADDER_REACH, ladderReward, towerReward, dropTier,
 } from './data.js';
@@ -43,6 +43,7 @@ export function newGame(name, classId, look = 0) {
     ach: { done: [], got: [] },       // thành tựu đã đạt / đã nhận thưởng
     bots: {},                         // nhân vật máy trên bản đồ: id -> { lv, xp, p: cấp cường hoá 6 món } (bots.js)
     bestiary: {},                     // Yêu thú phổ: tên quái -> { n: số con đã hạ, c: số con tinh anh, claimed: số mốc đã nhận, grade: cấp đá thưởng }
+    codes: [],                        // mã quà tặng đã dùng (giftcode.js)
     sold: [],                         // 5 món bán gần nhất để mua lại ở Chợ: [{ g: món, p: giá đã bán }], mới nhất trước
     // champs: quái tinh anh đã hạ; crits: đòn chí mạng; maxCombo: liên hoàn dài nhất (số đợt ăn); bigGroup: bộ to nhất; bestQ: phẩm đồ chế tốt nhất
     stats: { battles: 0, wins: 0, champs: 0, crits: 0, maxCombo: 0, bigGroup: 0, bestQ: -1 },
@@ -583,6 +584,20 @@ export function stonesFor(s, n, high = false) {
   for (let g = g0; g <= (high ? MAX_STONE : g0); g++) k += s.stones[g] || 0;
   return k;
 }
+// Giá trị của các viên đá trong kế hoạch, tính bằng đá đúng cấp: đá cao hơn 1 cấp = 2 viên, 2 cấp = 4 viên…
+// (đúng tỉ giá hợp đá 2 viên thành 1), nên đặt đá cấp cao lên cấp thấp thì tỉ lệ cao hơn, ít viên hơn.
+export const planWorth = (plan, n) => plan.reduce((a, g) => a + stoneWorth(g, n), 0);
+// Số viên ít nhất để đạt tỉ lệ tối đa khi lên +n với đá đang có (null: đá đang có không đủ để đạt mức tối đa)
+export function stonesToFull(s, n, high = false) {
+  const have = Math.min(ENH_SLOTS, stonesFor(s, n, high));
+  const plan = stonePlan(s, n, have, high);
+  let w = 0;
+  for (let i = 0; i < plan.length; i++) {
+    w += stoneWorth(plan[i], n);
+    if (w >= ENH_STONES[n]) return i + 1;
+  }
+  return null;
+}
 // Các viên đá sẽ bị trừ khi đặt k viên lên +n: đá đúng cấp trước, (nếu được phép) thiếu thì lấy cấp cao hơn, thấp nhất trước.
 // Trả về mảng cấp đá, mỗi phần tử một viên.
 export function stonePlan(s, n, k, high = false) {
@@ -636,11 +651,16 @@ export function enhanceCheck(s, u, k, charm = null, high = false) {
   if (plus >= MAX_ENH) return { ok: false, reason: 'Đã cường hoá tối đa', plus };
   const n = plus + 1;
   const exact = stonesFor(s, n);
+  if (k > ENH_SLOTS) return { ok: false, reason: `Tối đa ${ENH_SLOTS} viên`, plus, n, k };
+  // đá đủ cho tỉ lệ tối đa rồi thì viên thêm vô ích: chỉ lấy đủ số cần (fullK), không tiêu phí
+  const fullK = stonesToFull(s, n, high);
+  if (fullK && k > fullK) k = fullK;
+  const plan = stonePlan(s, n, k, high);
+  const worth = planWorth(plan, n);
   const out = {
-    ok: true, plus, n, grade: stoneFor(n), k, full: ENH_STONES[n], have: stonesFor(s, n, high), exact, higher: stonesFor(s, n, true) - exact, high,
-    coins: enhCoins(n), chance: enhChance(n, k), need: protectTier(plus), fall: enhFloor(plus), charm,
+    ok: true, plus, n, grade: stoneFor(n), k, full: ENH_STONES[n], fullK, worth, plan, have: stonesFor(s, n, high), exact, higher: stonesFor(s, n, true) - exact, high,
+    coins: enhCoins(n), chance: enhChance(n, worth), need: protectTier(plus), fall: enhFloor(plus), charm,
   };
-  if (k > ENH_SLOTS) return { ...out, ok: false, reason: `Tối đa ${ENH_SLOTS} viên` };
   if (!out.have) return { ...out, ok: false, empty: true, reason: `Hết đá ${out.grade}` };
   if (k < 1) return { ...out, ok: false, reason: 'Hãy đặt đá vào' };
   if (k > out.have) return { ...out, ok: false, reason: `Không đủ đá ${out.grade}` };
@@ -658,7 +678,7 @@ export function enhance(s, u, k, charm, rng, high = false) {
   const c = enhanceCheck(s, u, k, charm, high);
   if (!c.ok) return c;
   const used = {};
-  for (const g of stonePlan(s, c.n, k, high)) { s.stones[g]--; used[g] = (used[g] || 0) + 1; } // đúng cấp trước, thấp nhất trước
+  for (const g of c.plan) { s.stones[g]--; used[g] = (used[g] || 0) + 1; } // đúng cấp trước, thấp nhất trước; chỉ đủ số cần
   s.coins -= c.coins;
   if (charm) s.charms[charm]--;
   const success = rng() * 100 < c.chance;
@@ -826,6 +846,7 @@ export function sanitize(s) {
   for (const k of MAT_KEYS) for (let g = 1; g <= MAT_GRADES; g++) out.mats[k][g] = Math.max(0, Math.floor(+s.mats?.[k]?.[g] || 0));
   out.charms = {};
   for (const [id, n] of Object.entries(s.charms || {})) if (CHARMS[id] && n > 0) out.charms[id] = Math.floor(n);
+  out.codes = Array.isArray(s.codes) ? [...new Set(s.codes.filter((c) => typeof c === 'string' && c.length < 40))].slice(0, 200) : [];
   // Yêu thú phổ: { tên: { n, c, claimed, grade } }; số mốc đã nhận không vượt số mốc đã đạt
   out.bestiary = {};
   for (const [name, b] of Object.entries(s.bestiary && typeof s.bestiary === 'object' ? s.bestiary : {})) {

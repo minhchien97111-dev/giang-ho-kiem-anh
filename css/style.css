@@ -948,3 +948,12 @@ body:has(.battle) .update-pill, body:has(.screen) .update-pill { display: none; 
   .arena-card .stakes { gap: 4px; }
   .arena-card .stakes .btn { padding: 6px 7px; font-size: 13px; }
 }
+
+/* Mã quà tặng (Cài đặt) */
+.gift-row { display: flex; gap: 8px; align-items: stretch; margin: 6px 0 4px; }
+.gift-row .input { flex: 1; min-width: 0; font-size: 16px; letter-spacing: .06em; text-transform: uppercase; }
+.gift-row .btn { flex: none; min-width: 84px; }
+
+/* Lò rèn: viên đá cấp cao hơn ghi giá trị (×2, ×4…) */
+.enh-slot { position: relative; }
+.enh-worth { position: absolute; right: 3px; bottom: 1px; font-size: 11px; font-weight: 800; line-height: 1; color: #ffe27a; text-shadow: 0 1px 2px #000, 0 0 4px #000; pointer-events: none; }
