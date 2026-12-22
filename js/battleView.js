@@ -1,5 +1,6 @@
 // Màn hình trận đấu: cảnh chiến trường + bàn cờ. Phát hoạt ảnh theo sự kiện từ Battle.
 import { Battle, CHARGE_LEN, BREAK_VULN } from './battle.js';
+import { keepRunning } from './bgclock.js';
 import { autoDecide, battlePref } from './farm.js';
 import { isAdjacent } from './board.js';
 import { h, sleep as rawSleep, modal, toast } from './ui.js';
@@ -139,6 +140,13 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   let auto = false;
   let selected = null;
   let finished = false;
+  // Đang Tự đánh thì cửa sổ bị che, thu nhỏ trận vẫn đánh tiếp (bgclock.js); đánh tay thì dừng như cũ
+  let shown = false;
+  keepRunning(() => {
+    if (!document.body.contains(boardEl)) return shown ? 'drop' : false;
+    shown = true;
+    return auto && !finished;
+  });
 
   // ---- Cảnh chiến trường: nền phủ toàn màn hình, hai bên đứng hai phía bàn cờ ----
   const heroLook = { kind: `hero_${S.classId}`, look: S.look };

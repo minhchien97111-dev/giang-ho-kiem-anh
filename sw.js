@@ -1,4 +1,4 @@
-// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.16.2, bản 65538a69658e, 412 tệp.
+// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.16.3, bản e8b1aa6ba056, 413 tệp.
 // Mỗi bản game là một bộ tệp trọn vẹn trong một kho riêng (theo mã bản): game luôn chạy toàn bộ tệp của MỘT bản,
 // không bao giờ trộn mã cũ với mã mới (trộn là treo ở "Đang tải…").
 // - Mở lần đầu: tải sẵn mọi tệp (6 tệp một lúc, hỏng thì thử lại), xong là dùng ngay.
@@ -7,7 +7,7 @@
 //   Tắt hẳn game rồi mở lại cũng được bản mới.
 // - Khi chơi: mọi tệp lấy từ kho của bản đang chạy; tệp nào lúc cài chưa tải được (chỉ có thể là ảnh, video) thì hỏi mạng rồi cất.
 // - Video giữ sáng màn hình (media/) trả đúng từng đoạn khi Safari xin theo đoạn (Range).
-const VERSION = '65538a69658e';
+const VERSION = 'e8b1aa6ba056';
 const PREFIX = 'ghka-';
 const CACHE = PREFIX + VERSION;
 const OLD = 'giang-ho-'; // tên kho của cách cũ (mã lấy từ mạng trước): gặp thì thay ngay, khỏi chờ bấm nút
@@ -402,18 +402,19 @@ const FILES = {
   "js/art/weather.js": '54eb43221c',
   "js/art/worldmap.js": '9bad41e70d',
   "js/battle.js": '314e6d5e84',
-  "js/battleView.js": '40723e5dda',
+  "js/battleView.js": '982d32aac8',
+  "js/bgclock.js": '3151abee03',
   "js/board.js": '120847c86b',
   "js/boltFrame.js": 'dcc6bfcc90',
   "js/bots.js": '51effe6fad',
   "js/data.js": '5e5f6e702d',
-  "js/explore.js": 'a0dc1f3d94',
+  "js/explore.js": 'bb34c350ad',
   "js/exploreBots.js": '0b94741cb0',
   "js/exploreExtras.js": '49fc7a47f6',
   "js/farm.js": 'c71d67c434',
   "js/giftcode.js": 'f925160636',
   "js/level.js": 'e464193c57',
-  "js/main.js": 'ffbd586c38',
+  "js/main.js": 'ffd61376f9',
   "js/mapEvents.js": '10448f92b5',
   "js/rng.js": 'ac7004acd1',
   "js/save.js": '121e43778b',
@@ -421,7 +422,7 @@ const FILES = {
   "js/tg.js": '5186905c55',
   "js/ui.js": '6e3e8c0b31',
   "js/update.js": '544ec7eb8c',
-  "js/version.js": '3a99aca868',
+  "js/version.js": 'dc94209cda',
   "manifest.webmanifest": '9a6dc9bc3b',
   "media/giu_sang.mp4": '96acfe6c4e',
 };

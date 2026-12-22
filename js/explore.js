@@ -1342,7 +1342,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     if (hudT <= 0) { updateActionButton(); hudT = 0.1; }
     extras.update(dt);
     updateCamera(dt);
-    draw(now);
+    if (document.visibilityState !== 'hidden') draw(now); // cửa sổ bị che mà vẫn treo máy (bgclock.js): chỉ chạy, khỏi vẽ
   }
   function stop() {
     running = false;

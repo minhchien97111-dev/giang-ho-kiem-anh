@@ -1,4 +1,5 @@
 // Điểm vào: điều hướng giữa các màn hình.
+import { keepRunning } from './bgclock.js'; // phải nạp đầu tiên: chạy nền khi cửa sổ bị che (treo máy, Tự đánh)
 import { boltFrame } from './boltFrame.js';
 import {
   GAME_TITLE, itemName, CLASSES, ELEMENTS, ELEMENT_RULE, SKILLS, ITEMS, TERRITORIES, TITLES, SKILL_UNLOCK_LEVELS, MAX_CONSUMABLE,
@@ -426,6 +427,8 @@ function worldMap(selected = null) {
 
 // ---------- Hành quân ----------
 let session = null;
+// Đang treo máy thì cửa sổ bị che, thu nhỏ vẫn chạy tiếp (bgclock.js)
+keepRunning(() => !!(session && session.farm && session.farm.on));
 function goExplore(i, fresh = false) {
   if (fresh || !session || session.tIndex !== i) {
     if (session && session.farm && session.farm.on) setWake(false); // đổi vùng là thôi treo máy
