@@ -954,6 +954,23 @@ body:has(.battle) .update-pill, body:has(.screen) .update-pill { display: none; 
 .gift-row .input { flex: 1; min-width: 0; font-size: 16px; letter-spacing: .06em; text-transform: uppercase; }
 .gift-row .btn { flex: none; min-width: 84px; }
 
-/* Lò rèn: viên đá cấp cao hơn ghi giá trị (×2, ×4…) */
+/* Lò rèn: mỗi viên trong lò ghi cấp đá; khay đá bấm để cho vào lò */
 .enh-slot { position: relative; }
-.enh-worth { position: absolute; right: 3px; bottom: 1px; font-size: 11px; font-weight: 800; line-height: 1; color: #ffe27a; text-shadow: 0 1px 2px #000, 0 0 4px #000; pointer-events: none; }
+.enh-worth { position: absolute; left: 0; right: 0; bottom: 2px; text-align: center; font-size: 10.5px; font-weight: 800; line-height: 1; color: #ffe9b0; text-shadow: 0 1px 2px #000, 0 0 4px #000; pointer-events: none; }
+.enh-slot.hi .enh-worth { color: #ffb36a; }
+.stone-tray { display: grid; gap: 5px; min-width: 0; }
+.stone-tray > small { font-size: 12px; }
+.st-list { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.st { flex: none; display: flex; align-items: center; gap: 5px; min-height: 44px; padding: 4px 10px 4px 6px; border-radius: 12px; border: 1.5px solid rgba(255, 214, 130, .55); background: rgba(18, 11, 52, .7); color: inherit; font: inherit; cursor: pointer; text-align: left; transition: transform .12s; }
+.st:active { transform: scale(.94); }
+.st span { display: grid; line-height: 1.15; }
+.st b { font-size: 13px; }
+.st small { font-size: 11px; opacity: .85; white-space: nowrap; }
+.st.hi { border-color: #ff9a5a; }
+.st.hi b { color: #ffc36a; }
+.st.off { opacity: .5; }
+.enh-ctrl .btn { padding-left: 14px; padding-right: 14px; }
+
+/* Lực chiến: số của đối thủ */
+.power-line .pl-vs { color: var(--muted); font-weight: 600; }
+.power-line b.foe, .power-line.ok b.foe, .power-line.warn b.foe, .power-line.danger b.foe { color: #ffc08a; }

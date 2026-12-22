@@ -1,4 +1,4 @@
-// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.16.1, bản b0d247a0eb2c, 412 tệp.
+// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.16.2, bản 65538a69658e, 412 tệp.
 // Mỗi bản game là một bộ tệp trọn vẹn trong một kho riêng (theo mã bản): game luôn chạy toàn bộ tệp của MỘT bản,
 // không bao giờ trộn mã cũ với mã mới (trộn là treo ở "Đang tải…").
 // - Mở lần đầu: tải sẵn mọi tệp (6 tệp một lúc, hỏng thì thử lại), xong là dùng ngay.
@@ -7,14 +7,14 @@
 //   Tắt hẳn game rồi mở lại cũng được bản mới.
 // - Khi chơi: mọi tệp lấy từ kho của bản đang chạy; tệp nào lúc cài chưa tải được (chỉ có thể là ảnh, video) thì hỏi mạng rồi cất.
 // - Video giữ sáng màn hình (media/) trả đúng từng đoạn khi Safari xin theo đoạn (Range).
-const VERSION = 'b0d247a0eb2c';
+const VERSION = '65538a69658e';
 const PREFIX = 'ghka-';
 const CACHE = PREFIX + VERSION;
 const OLD = 'giang-ho-'; // tên kho của cách cũ (mã lấy từ mạng trước): gặp thì thay ngay, khỏi chờ bấm nút
 const FILES = {
   "./": 'ed26737903',
   "css/battle.css": '3f5991c49a',
-  "css/style.css": 'aeb1d32b2f',
+  "css/style.css": '775a2377b3',
   "img/app/apple-touch-icon.png": 'a0fa11c79f',
   "img/app/icon-192.png": 'af913f5891',
   "img/app/icon-512.png": '0f1036a12b',
@@ -406,22 +406,22 @@ const FILES = {
   "js/board.js": '120847c86b',
   "js/boltFrame.js": 'dcc6bfcc90',
   "js/bots.js": '51effe6fad',
-  "js/data.js": 'fadecea8c7',
+  "js/data.js": '5e5f6e702d',
   "js/explore.js": 'a0dc1f3d94',
   "js/exploreBots.js": '0b94741cb0',
   "js/exploreExtras.js": '49fc7a47f6',
   "js/farm.js": 'c71d67c434',
   "js/giftcode.js": 'f925160636',
   "js/level.js": 'e464193c57',
-  "js/main.js": '53c292a9a6',
+  "js/main.js": 'ffbd586c38',
   "js/mapEvents.js": '10448f92b5',
   "js/rng.js": 'ac7004acd1',
   "js/save.js": '121e43778b',
-  "js/state.js": '465085fc2a',
+  "js/state.js": 'dee1bcca12',
   "js/tg.js": '5186905c55',
   "js/ui.js": '6e3e8c0b31',
   "js/update.js": '544ec7eb8c',
-  "js/version.js": 'e4f2a41d54',
+  "js/version.js": '3a99aca868',
   "manifest.webmanifest": '9a6dc9bc3b',
   "media/giu_sang.mp4": '96acfe6c4e',
 };

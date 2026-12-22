@@ -644,10 +644,10 @@ export function combatPower(st, level) {
   const ehp = (st.hp * (K + st.def)) / K / (1 - dodge * 0.6);
   return Math.round(Math.sqrt(Math.max(0, off * ehp)) * 10);
 }
-// Lực chiến đề nghị theo cấp quân địch. Đo lại bằng mô phỏng ở bản 0.16.1 (sau khi trận dài hơn, quái mạnh có cương khí,
-// vận công): Lực chiến bằng mức đề nghị thì đánh chủ tướng cùng cấp thắng khoảng một nửa số trận, hơn 30% thì gần như
-// chắc thắng, kém 30% thì rất khó thắng. Ba hệ trộn đều. Giữa các mốc nội suy thẳng; quá cấp 100 kéo dài theo đoạn cuối.
-// k: hệ số theo loại địch (main.js RANK_NEED: tinh anh, phó tướng nhẹ hơn chủ tướng một chút; Lôi đài, Tháp nặng hơn).
+// Lực chiến chuẩn của chủ tướng theo cấp (thang chung cho mọi quân địch, xem foePower). Đo bằng mô phỏng ở bản 0.16.1:
+// Lực chiến ta bằng số này thì đánh chủ tướng cùng cấp thắng khoảng một nửa số trận, hơn 30% thì gần như chắc thắng,
+// kém 30% thì rất khó thắng. Ba hệ trộn đều. Giữa các mốc nội suy thẳng; quá cấp 100 kéo dài theo đoạn cuối.
+// k: hệ số theo loại địch (FOE_K, foePower bên dưới).
 const NEED_AT = [[1, 330], [2, 400], [4, 650], [6, 950], [8, 1150], [15, 2700], [25, 5500], [35, 8600], [50, 13400], [70, 18900], [85, 24400], [100, 29900]];
 export function powerNeed(level, k = 1) {
   const L = Math.max(1, +level || 1);
@@ -656,6 +656,21 @@ export function powerNeed(level, k = 1) {
   const [L0, v0] = NEED_AT[i - 1];
   const [L1, v1] = NEED_AT[i];
   return Math.round((v0 + ((v1 - v0) * (L - L0)) / (L1 - L0)) * k / 10) * 10;
+}
+
+// Lực chiến của quân địch, cùng thang với Lực chiến người chơi: hai bên ngang nhau thì thắng khoảng một nửa số trận
+// (đo bằng mô phỏng ở bản 0.16.1, ba hệ trộn đều, người chơi tự đánh). Bằng mức chuẩn theo cấp (powerNeed) × hệ số theo
+// loại địch (FOE_K) × sức thực của con này so với quân chuẩn cùng loại, cùng cấp trên bản đồ (máu, công): nên tầng tháp đầu
+// nhẹ tay, hiệp khách Lôi đài không giảm sức ở cấp thấp, thập đại cao thủ, tháp trên tầng 100 đều tự tính đúng.
+export const FOE_K = { normal: 0.6, champ: 0.84, elite: 0.9, boss: 1, tower: 1.07, ladder: 1.07, arena: 1.07 };
+export function foePower(e) {
+  if (!e) return 0;
+  const kind = e.champ ? 'champ' : e.rank;
+  const rk = RANK[kind] || RANK.arena;
+  const b = enemyBase(e.level);
+  const ez = easeFor(e.level);
+  const f = Math.sqrt(Math.max(0.01, e.hp / (b.hp * rk.hp * ez)) * Math.max(0.01, e.atk / (b.atk * rk.atk * ez)));
+  return powerNeed(e.level, (FOE_K[kind] ?? 1) * f);
 }
 
 // Lối đánh của từng loại quân: hệ số nhân vào trọng số chọn ô của AI (xem Battle.aiWeights)

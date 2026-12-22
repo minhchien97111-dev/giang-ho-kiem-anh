@@ -606,6 +606,23 @@ export function stonePlan(s, n, k, high = false) {
   for (let g = g0; g <= (high ? MAX_STONE : g0) && out.length < k; g++) for (let i = 0; i < (s.stones[g] || 0) && out.length < k; i++) out.push(g);
   return out;
 }
+// Các viên đá người chơi tự chọn cho lần lên +n (mảng cấp đá, theo thứ tự đặt), đã kiểm: chỉ đá từ đúng cấp trở lên,
+// không quá số đang có, tối đa ENH_SLOTS viên; đủ giá trị cho tỉ lệ tối đa rồi thì bỏ các viên sau (không tiêu phí đá)
+export function fitPick(s, n, pick) {
+  const g0 = stoneFor(n);
+  const used = {};
+  const out = [];
+  let w = 0;
+  for (const raw of pick || []) {
+    const g = raw | 0;
+    if (g < g0 || g > MAX_STONE || out.length >= ENH_SLOTS || w >= ENH_STONES[n]) continue;
+    if ((used[g] || 0) >= (s.stones[g] || 0)) continue;
+    used[g] = (used[g] || 0) + 1;
+    out.push(g);
+    w += stoneWorth(g, n);
+  }
+  return out;
+}
 // Hợp đá: times lần, mỗi lần 2 viên cấp g (và bạc) thành 1 viên cấp g+1 với tỉ lệ MERGE_RATE[g]; xịt thì mất cả 2 viên
 export function mergeStones(s, g, times = 1, rng = Math.random) {
   if (g < 1 || g >= MAX_STONE) return { ok: false, reason: 'Đá 10 là cấp cao nhất' };
@@ -642,7 +659,8 @@ export const usableCharms = (s, kind, tier) => Object.keys(CHARMS)
   .sort((a, b) => CHARMS[a].tier - CHARMS[b].tier);
 
 // ---- Cường hoá ----
-// Kiểm tra một lần cường hoá: k viên đá, charm: id bùa bảo hộ hoặc null; high: cho dùng cả đá cấp cao hơn
+// Kiểm tra một lần cường hoá: k viên đá (hoặc mảng cấp đá người chơi tự chọn, xem fitPick), charm: id bùa bảo hộ hoặc null;
+// high: cho tự lấy cả đá cấp cao hơn (khi k là số)
 // have: số đá dùng được (theo high), exact: số đá đúng cấp, higher: số đá cấp cao hơn đang có
 export function enhanceCheck(s, u, k, charm = null, high = false) {
   const f = findGear(s, u);
@@ -651,11 +669,14 @@ export function enhanceCheck(s, u, k, charm = null, high = false) {
   if (plus >= MAX_ENH) return { ok: false, reason: 'Đã cường hoá tối đa', plus };
   const n = plus + 1;
   const exact = stonesFor(s, n);
-  if (k > ENH_SLOTS) return { ok: false, reason: `Tối đa ${ENH_SLOTS} viên`, plus, n, k };
+  const picked = Array.isArray(k);
+  if (picked) high = k.some((g) => g > stoneFor(n));
+  else if (k > ENH_SLOTS) return { ok: false, reason: `Tối đa ${ENH_SLOTS} viên`, plus, n, k };
   // đá đủ cho tỉ lệ tối đa rồi thì viên thêm vô ích: chỉ lấy đủ số cần (fullK), không tiêu phí
   const fullK = stonesToFull(s, n, high);
-  if (fullK && k > fullK) k = fullK;
-  const plan = stonePlan(s, n, k, high);
+  if (!picked && fullK && k > fullK) k = fullK;
+  const plan = picked ? fitPick(s, n, k) : stonePlan(s, n, k, high);
+  if (picked) k = plan.length;
   const worth = planWorth(plan, n);
   const out = {
     ok: true, plus, n, grade: stoneFor(n), k, full: ENH_STONES[n], fullK, worth, plan, have: stonesFor(s, n, high), exact, higher: stonesFor(s, n, true) - exact, high,

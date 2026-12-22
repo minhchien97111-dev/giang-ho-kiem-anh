@@ -3,7 +3,7 @@ import { boltFrame } from './boltFrame.js';
 import {
   GAME_TITLE, itemName, CLASSES, ELEMENTS, ELEMENT_RULE, SKILLS, ITEMS, TERRITORIES, TITLES, SKILL_UNLOCK_LEVELS, MAX_CONSUMABLE,
   MAX_ENERGY, skillBars, ARENA_NAMES, arenaStakes, ARENA_KINDS, xpToNext, makeEnemy, battleMode, titleFor,
-  towerFoe, towerReward, towerLevel, isTowerLord, ladderFoe, LADDER_SIZE, LADDER_REACH, LADDER_MILESTONES, territoryRoster, ladderLevel, powerNeed, easeFor, towerEase,
+  towerFoe, towerReward, towerLevel, isTowerLord, ladderFoe, LADDER_SIZE, LADDER_REACH, LADDER_MILESTONES, territoryRoster, ladderLevel, foePower,
   MAX_ENH, MAX_STONE, ENH_SLOTS, ENH_RATE, stoneWorth, CHARMS, MERGE_N, MERGE_RATE, glowTier, stoneGrade, mergeCoins, transferTier,
   TILES, TILE_TYPES, MAX_LEVEL, HERO_MAX_LEVEL, SLOTS, SLOT_NAMES, GEAR_LEVELS, ATTRS, POINTS_PER_LEVEL, isGear, qualityOf,
   RARITY, SETS, SET_KEYS, setLineText, gearName, lineRange, MATS, MAT_KEYS, MAT_GRADES, RECIPES, CRAFT_ODDS, SET_ODDS, dismantleGain, territoryBand, matGrade,
@@ -11,7 +11,7 @@ import {
 import {
   newGame, conqueredCount, isTerritoryUnlocked, totalStats, playerSpec, applyBattleResult, placeArenaStake,
   buyItem, sellItem, sellPrice, equipItem, unlockedSkills, mapState, isConquered,
-  totalStones, mergeStones, buyCharm, bestCharm, enhanceCheck, enhance, transferCheck, transferEnh,
+  totalStones, mergeStones, buyCharm, bestCharm, enhanceCheck, enhance, transferCheck, transferEnh, fitPick, stonesToFull, planWorth,
   allGear, findGear, gearStats, gearLines, pointsLeft, pointsTotal, addPoints, autoPoints, resetPoints,
   setCounts, setBonus, craftCheck, craft, dismantle, totalMats, powerOf as heroPower, ladderTargets,
   xpProgress, foeTier, removeGear, undoRemove, buyBack, toggleLock, junkGear, powerIfEquipped, setLossIfEquipped,
@@ -133,23 +133,18 @@ function undoToast(msg, undo, after, ms = 8000) {
 }
 
 // ---------- Lực chiến ----------
-// Mức đề nghị theo cấp quân địch (powerNeed trong data.js); k: hệ số theo loại địch
-// (thập đại cao thủ Lôi đài, tháp trên tầng 99 được tăng sức thêm)
-const RANK_NEED = { boss: 1, elite: 0.9, champ: 0.84, tower: 1.07, ladder: 1.08, arena: 1.08 }; // đo ở bản 0.16.1: đủ mức thì thắng khoảng một nửa
-const needPower = (level, k = 1) => powerNeed(level, k);
-// Mức đề nghị đo với quân trên bản đồ (yếu bớt ở cấp thấp, easeFor); địch đủ sức ngay từ cấp thấp (Lôi đài, tháp) thì cần nhiều hơn
-const easeAdj = (level, ease = 1) => ease / easeFor(level);
-const powerCls = (p, need) => (p >= need ? 'ok' : p >= need * 0.85 ? 'warn' : 'danger');
-// Dòng "Lực chiến của bạn / đề nghị": xanh đủ sức, vàng gần đủ (từ 85%), đỏ còn yếu
-function powerLine(need) {
+// Ghi thẳng Lực chiến của ta và của đối thủ (foePower trong data.js, cùng một thang): ngang nhau thì thắng khoảng một nửa.
+// Số của ta xanh khi bằng hoặc hơn đối thủ, vàng khi kém dưới 15%, đỏ khi kém hơn nữa.
+const powerCls = (p, foe) => (p >= foe ? 'ok' : p >= foe * 0.85 ? 'warn' : 'danger');
+function powerLine(foe, who = 'Đối thủ') {
   const p = heroPower(S);
-  return h('div', { class: `power-line ${powerCls(p, need)}` },
-    iconImg('luc_chien', 16), h('span', {}, 'Lực chiến '), h('b', {}, fmt(p)),
-    h('small', {}, ` / đề nghị ${fmt(need)}`));
+  return h('div', { class: `power-line ${powerCls(p, foe)}` },
+    iconImg('luc_chien', 16), h('span', {}, 'Bạn '), h('b', {}, fmt(p)),
+    h('span', { class: 'pl-vs' }, ` · ${who} `), h('b', { class: 'foe' }, fmt(foe)));
 }
-const powerHTML = (need) => {
+const powerHTML = (foe, who = 'Đối thủ') => {
   const p = heroPower(S);
-  return `<p class="power-line ${powerCls(p, need)}">Lực chiến của bạn <b>${fmt(p)}</b> · đề nghị ${fmt(need)}</p>`;
+  return `<p class="power-line ${powerCls(p, foe)}">Lực chiến: bạn <b>${fmt(p)}</b> · ${who} <b class="foe">${fmt(foe)}</b></p>`;
 };
 
 const STAT_NAMES = { ...ATTRS, atk: 'Tấn Công', def: 'P.Thủ', acc: 'Chính Xác', eva: 'Né Tránh', hp: 'Sinh Lực', crit: 'Chí Mạng' };
@@ -420,7 +415,7 @@ function worldMap(selected = null) {
         elemTag(tt.element)),
       h('div', { class: 'wc-status' }, h('span', { class: conq ? 'gold' : '' }, status), ms ? h('span', { class: 'muted' }, ` · Rương ${ms.chests.length}/3`) : null),
       bandLine(i),
-      open ? powerLine(needPower(territoryRoster(i).boss.level)) : null,
+      open ? powerLine(foePower(territoryRoster(i).boss), 'Chủ tướng') : null,
       open
         ? h('button', { class: 'btn primary big', onclick: () => goExplore(i, true) }, conq ? 'Vào luyện công' : 'Lên đường')
         : h('p', { class: 'muted small' }, `Hãy dẹp yên ${TERRITORIES[i - 1].place} trước.`));
@@ -456,8 +451,8 @@ function goExplore(i, fresh = false) {
       { label: 'Thành tựu', icon: 'huy_vang', tint: '#c88a12', badge: achClaimable(S) + bestiaryClaimable(S) > 0, go: () => achScreen() },
       { label: 'Cài đặt', icon: 'banh_rang', tint: '#6a6ea8', go: () => settings() },
     ],
-    // Lực chiến đề nghị khi gặp phó tướng, chủ tướng, quái tinh anh
-    powerNote: (m) => powerHTML(needPower(m.enemy.level, RANK_NEED[m.champ ? 'champ' : m.rank] || 0.9)),
+    // Lực chiến của ta và của đối thủ khi gặp quân địch trên bản đồ
+    powerNote: (m) => powerHTML(foePower(m.enemy)),
   });
 }
 
@@ -681,7 +676,7 @@ function arena(drill = false) { // drill: quay lại ngay phần sân tập ở 
     h('div', { class: 'stage-info' },
       h('b', {}, `Hiệp khách ${e.name}`),
       h('div', { class: 'small' }, `Cấp ${e.level} · `, elemTag(e.element)),
-      powerLine(needPower(e.level, RANK_NEED.arena * easeAdj(e.level))),
+      powerLine(foePower(e)),
       h('div', { class: 'stakes' }, stakes.map((st) => h('button', {
         class: 'btn tiny', disabled: S.coins < st,
         onclick: () => {
@@ -717,14 +712,13 @@ function arena(drill = false) { // drill: quay lại ngay phần sân tập ở 
 // ---------- Bảng xếp hạng (phần đầu trang Lôi đài) ----------
 // 100 hiệp khách cố định; thách đấu người xếp trên mình tối đa LADDER_REACH hạng. Thắng thì lấy hạng của họ.
 // Lần đầu lên một hạng mới nhận thưởng tiền, qua các mốc top 50, 20, 10, 3, 1 thưởng lớn. Thua không mất gì.
-const ladderPower = (e) => needPower(e.level, RANK_NEED.ladder * easeAdj(e.level) * (e.ladder <= 10 ? 1 + 0.04 * (11 - e.ladder) : 1) * (ladderLevel(e.ladder) > MAX_LEVEL ? 1.05 : 1));
 function ladderPanel() {
   const rank = S.ladder.rank;
   const out = rank > LADDER_SIZE;
   const next = Object.keys(LADDER_MILESTONES).map(Number).sort((a, b) => b - a).find((m) => m < S.ladder.best);
   const rows = ladderTargets(S).map((r) => {
     const e = ladderFoe(r);
-    const need = ladderPower(e);
+    const need = foePower(e);
     return h('button', { class: `lad-row e-${e.element} ${r <= 10 ? 'top' : ''}`, onclick: () => ladderChallenge(r) },
       h('span', { class: 'lad-rank' }, String(r)),
       h('span', { class: `lad-face stage-sprite e-${e.element}` }, portrait(e.look, e.element, 44, { facing: -1, crop: 'face' })),
@@ -739,11 +733,11 @@ function ladderPanel() {
     rows.length
       ? h('div', { class: 'lad-list' }, rows)
       : h('p', { class: 'notice' }, 'Bạn đã đứng đầu bảng xếp hạng. Thiên hạ không còn ai là đối thủ!'),
-    h('p', { class: 'muted small' }, `Được thách đấu ${LADDER_REACH} hạng trên mình. Thắng đổi hạng với đối thủ, lần đầu lên hạng mới nhận thưởng tiền; thua không mất gì. Số bên phải là Lực chiến nên có.`));
+    h('p', { class: 'muted small' }, `Được thách đấu ${LADDER_REACH} hạng trên mình. Thắng đổi hạng với đối thủ, lần đầu lên hạng mới nhận thưởng tiền; thua không mất gì. Số bên phải là Lực chiến của đối thủ: ngang nhau thì thắng khoảng một nửa, xanh là bạn mạnh hơn.`));
 }
 async function ladderChallenge(r) {
   const e = ladderFoe(r);
-  const need = ladderPower(e);
+  const need = foePower(e);
   const ok = await modal({
     title: `Hạng ${r} · ${e.name}`,
     body: `<p class="story">${r <= 10 ? 'Một trong thập đại cao thủ. Ra tay không chút nương tình.' : 'Hiệp khách có tên trên bảng, sẵn sàng tiếp chiêu.'}</p><p>Cấp ${e.level} · hệ ${ELEMENTS[e.element].name}</p>${powerHTML(need)}`,
@@ -756,11 +750,10 @@ async function ladderChallenge(r) {
 // ---------- Thông Thiên Tháp ----------
 // Không có tầng cuối: mỗi tầng một quân giữ tháp, tầng sau mạnh hơn tầng trước; 10 tầng một Tháp chủ (đánh liên tục như chủ tướng).
 // Chỉ đánh được tầng kế tiếp; thua thì đánh lại, không mất gì. Thưởng nhận một lần khi vượt tầng.
-const towerPower = (n) => needPower(towerLevel(n), (isTowerLord(n) ? RANK_NEED.boss : RANK_NEED.tower) * easeAdj(towerLevel(n), towerEase(n)) * 1.045 ** Math.max(0, n - 99));
 function towerScreen() {
   const n = S.tower.best + 1;
   const e = towerFoe(n);
-  const need = towerPower(n);
+  const need = foePower(e);
   const tw = towerReward(n);
   const lord = isTowerLord(n);
   const rw = [
@@ -1042,10 +1035,9 @@ function doBuy(id) {
 let enhTab = 'craft';
 let craftSlot = 'weapon';
 let enhSel = null;   // món đang chọn
-let enhK = -1;       // số đá đặt vào (-1: tự đặt đủ)
-// Chỉ tự đặt đá đúng cấp cần. Đá cấp cao hơn chỉ dùng khi người chơi bật "Dùng cả đá cấp cao"
-// (tắt sẵn, không lưu vào save, đổi sang món khác là tắt lại).
-let enhHigh = false;
+// Các viên đá đang đặt trong lò (mảng cấp đá). null: tự đặt đá đúng cấp, đủ cho tỉ lệ tối đa.
+// Đá cấp cao hơn không bao giờ tự đặt: người chơi bấm viên nào ở khay đá thì cho đúng một viên đó vào lò.
+let enhPick = null;
 // Bùa bảo hộ: 'auto' tự dùng bùa đúng bậc nếu có; null không dùng; id: bùa người chơi tự chọn (được chọn bùa bậc cao hơn).
 // Sau mỗi lần quay về lại 'auto', để bùa đắt không bị dùng tiếp mà không hay.
 let enhCharmPick = 'auto';
@@ -1056,8 +1048,8 @@ const gearList = () => allGear(S); // đồ đang mặc trước, rồi đồ tr
 const pickStrip = (list, cur, set) => h('div', { class: 'enh-strip' }, list.map((o) => h('button', {
   class: `enh-pick ${o.u === cur ? 'on' : ''}`, onclick: () => { set(o.u); haptic('select'); enhanceScreen(); },
 }, gIco(o, 38), h('small', {}, `+${o.plus}`))));
-// Chọn món để cường hoá (từ túi đồ hoặc thanh chọn): đặt lại số đá, tắt đá cấp cao, bùa về tự chọn
-function pickEnh(u) { enhSel = u; enhK = -1; enhHigh = false; enhCharmPick = 'auto'; }
+// Chọn món để cường hoá (từ túi đồ hoặc thanh chọn): đá về tự đặt (đúng cấp), bùa về tự chọn
+function pickEnh(u) { enhSel = u; enhPick = null; enhCharmPick = 'auto'; }
 // Nơi rơi đá cấp g: các vùng giang hồ và các tầng tháp
 function stoneWhere(g) {
   const zones = TERRITORIES.filter((_, i) => stoneGrade(i) === g).map((t) => t.place);
@@ -1095,10 +1087,12 @@ function enhanceTab() {
       plus < MAX_ENH ? h('small', {}, 'Lên ', plusTag(plus + 1), `: ${statsText(gstats(sel, plus + 1))}`) : h('small', { class: 'gold' }, 'Đã cường hoá tối đa')));
   if (plus >= MAX_ENH) return h('div', {}, strip, h('div', { class: 'enh-panel' }, head));
 
-  const probe = enhanceCheck(S, enhSel, 1, null, enhHigh);
+  const probe = enhanceCheck(S, enhSel, 1, null, true);
   const grade = probe.grade;
-  const maxK = Math.min(ENH_SLOTS, probe.have, probe.fullK || ENH_SLOTS); // đủ giá trị cho tỉ lệ tối đa rồi thì không cho đặt thêm (phí đá)
-  if (enhK < 0 || enhK > maxK) enhK = maxK;
+  const full = probe.full;
+  const autoPick = () => Array(Math.min(ENH_SLOTS, probe.exact, stonesToFull(S, probe.n) || ENH_SLOTS)).fill(grade);
+  if (!enhPick) enhPick = autoPick();
+  enhPick = fitPick(S, probe.n, enhPick);
   // Bùa bảo hộ: tự dùng bùa đúng bậc; bùa bậc cao hơn chỉ khi người chơi chạm chọn
   const need = probe.need;
   const exactId = need ? charmOf('protect', need) : null;
@@ -1107,14 +1101,18 @@ function enhanceTab() {
   if (need && enhCharmPick === 'auto') charmId = (S.charms[exactId] || 0) > 0 ? exactId : null;
   else if (need && enhCharmPick && ownedCharms.includes(enhCharmPick)) charmId = enhCharmPick;
   const useCharm = !!charmId;
-  const chk = enhanceCheck(S, enhSel, enhK, charmId, enhHigh);
-  const plan = chk.plan || stonePlan(S, probe.n, enhK, enhHigh);
-  const worth = chk.worth ?? plan.length;
+  const chk = enhanceCheck(S, enhSel, enhPick, charmId);
+  const plan = chk.plan || enhPick;
+  const worth = planWorth(plan, probe.n);
+  const maxed = worth >= full;
   const slots = h('div', { class: 'enh-slots' },
     ...Array.from({ length: ENH_SLOTS }, (_, i) => h('button', {
       class: `enh-slot ${plan[i] ? 'full' : ''} ${plan[i] && plan[i] !== grade ? 'hi' : ''}`,
-      onclick: () => { enhK = plan[i] ? i : Math.min(maxK, i + 1); haptic('select'); enhanceScreen(); },
-    }, plan[i] ? iconImg(`da${plan[i]}`, 30) : null, plan[i] && plan[i] !== grade ? h('small', { class: 'enh-worth' }, `×${stoneWorth(plan[i], probe.n)}`) : null)),
+      onclick: () => {
+        if (!plan[i]) return toast('Bấm viên đá ở khay bên dưới để cho vào lò');
+        enhPick = plan.filter((_, j) => j !== i); haptic('select'); enhanceScreen();
+      },
+    }, plan[i] ? iconImg(`da${plan[i]}`, 30) : null, plan[i] ? h('small', { class: 'enh-worth' }, `đá ${plan[i]}`) : null)),
     h('button', {
       class: `enh-slot charm ${useCharm ? 'full' : ''} ${need ? '' : 'off'}`,
       onclick: () => {
@@ -1142,43 +1140,55 @@ function enhanceTab() {
           },
         }, iconImg(id, 24), h('span', {}, h('b', {}, charmShort(id)), h('small', {}, n ? `còn ${n} · giá ${fmt(CHARMS[id].price)}` : `Mua ${fmt(CHARMS[id].price)}`)));
       }))) : null;
-  // Đá: chỉ đá đúng cấp; có đá cấp cao hơn thì cho bật dùng thêm
-  const highToggle = grade < MAX_STONE && (probe.higher > 0 || enhHigh) ? h('label', { class: 'enh-high' },
-    h('input', { type: 'checkbox', checked: enhHigh, onchange: (ev) => { enhHigh = ev.target.checked; enhK = -1; haptic('select'); enhanceScreen(); } }),
-    h('span', {}, h('b', {}, 'Dùng cả đá cấp cao'), h('small', {}, `Đang có ${probe.higher} viên đá ${grade + 1}–${MAX_STONE}. Tắt sẵn để không tiêu nhầm đá quý.`))) : null;
+  // Khay đá: mọi loại đá dùng được (đúng cấp trở lên) đang có. Bấm một lần là cho đúng một viên vào lò.
+  const kinds = Array.from({ length: MAX_STONE - grade + 1 }, (_, i) => grade + i).filter((g) => (S.stones[g] || 0) > 0);
+  const tray = kinds.length ? h('div', { class: 'stone-tray' },
+    h('small', { class: 'muted' }, 'Bấm viên đá để cho vào lò · bấm viên trong lò để lấy ra'),
+    h('div', { class: 'st-list' }, kinds.map((g) => {
+      const left = (S.stones[g] || 0) - plan.filter((x) => x === g).length;
+      return h('button', {
+        class: `st ${g === grade ? '' : 'hi'} ${left > 0 && !maxed && plan.length < ENH_SLOTS ? '' : 'off'}`,
+        onclick: () => {
+          if (maxed) return toast(`Đã đủ tỉ lệ tối đa ${ENH_RATE[probe.n]}%`);
+          if (plan.length >= ENH_SLOTS) return toast(`Lò chỉ chứa ${ENH_SLOTS} viên`);
+          if (left <= 0) return toast(`Hết đá ${g}`);
+          enhPick = [...plan, g]; haptic('select'); enhanceScreen();
+        },
+      }, iconImg(`da${g}`, 26), h('span', {}, h('b', {}, `Đá ${g}`), h('small', {}, `còn ${fmt(left)}`)));
+    }))) : null;
   const empty = !probe.have;
+  const higher = plan.some((g) => g !== grade);
   const useLine = empty
     ? h('div', { class: 'stone-out' },
       h('b', { class: 'warn' }, `Hết đá ${grade}`),
       h('small', {}, `Đá ${grade} rơi ở ${stoneWhere(grade)}${grade > 1 ? `, hoặc hợp từ đá ${grade - 1}` : ''}.`),
       h('button', { class: 'btn small', onclick: () => { enhTab = 'stone'; enhanceScreen(); } }, iconImg(`da${grade}`, 18), ' Túi đá'))
-    : h('div', { class: 'stone-use' }, h('span', { class: 'muted' }, 'Sẽ dùng'), h('b', { class: plan.some((g) => g !== grade) ? 'warn' : '' }, enhK ? stoneUseText(plan) + (plan.some((g) => g !== grade) ? ` (bằng ${worth} viên đá ${grade})` : '') : 'chưa đặt đá'));
+    : h('div', { class: 'stone-use' }, h('span', { class: 'muted' }, 'Sẽ dùng'), h('b', { class: higher ? 'warn' : '' }, plan.length ? stoneUseText(plan) + (higher ? ` (tính bằng ${worth} đá ${grade})` : '') : 'chưa đặt đá'));
   const failText = need ? (useCharm ? `Xịt: bùa giữ nguyên +${plus}` : `Xịt: tụt về +${probe.fall}`) : `Xịt: vẫn giữ +${plus}`;
   const info = h('div', { class: 'enh-info' },
     h('div', {}, h('span', { class: 'muted' }, 'Tỉ lệ thành công'), h('b', { class: 'enh-rate' }, `${+chk.chance.toFixed(1)}%`)),
-    h('small', { class: 'muted' }, `Tối đa ${ENH_RATE[probe.n]}% khi đủ ${probe.full} viên đá ${grade}${grade < MAX_STONE ? ' (đá cao hơn 1 cấp tính bằng 2 viên, 2 cấp bằng 4 viên…)' : ''}. Đang có ${probe.exact} viên đá ${grade}${enhHigh && probe.higher ? ` và ${probe.higher} viên cấp cao hơn` : ''}.`),
+    h('small', { class: 'muted' }, `Tối đa ${ENH_RATE[probe.n]}% khi đủ ${full} viên đá ${grade}.${grade < MAX_STONE ? ` Đá cao hơn tính gấp đôi mỗi cấp: 1 đá ${grade + 1} bằng 2 đá ${grade}${grade + 2 <= MAX_STONE ? `, 1 đá ${grade + 2} bằng 4 đá ${grade}` : ''}…` : ''}`),
     h('div', {}, h('span', { class: 'muted' }, 'Tốn'), h('b', {}, iconImg('coin', 14), ` ${fmt(probe.coins)} bạc`)),
     useCharm ? h('small', { class: 'muted' }, `Dùng 1 ${CHARMS[charmId].name} (giá ${fmt(CHARMS[charmId].price)} bạc)`) : null,
     h('small', { class: need && !useCharm ? 'warn' : 'muted' }, failText));
+  const auto = autoPick();
   const ctrl = h('div', { class: 'enh-ctrl' },
-    h('button', { class: 'btn tiny', disabled: enhK <= 0, onclick: () => { enhK--; enhanceScreen(); } }, '−'),
-    h('b', {}, `${enhK}/${probe.fullK || probe.full} đá`),
-    h('button', { class: 'btn tiny', disabled: enhK >= maxK, onclick: () => { enhK++; enhanceScreen(); } }, '+'),
-    h('button', { class: 'btn tiny', disabled: enhK === maxK, onclick: () => { enhK = maxK; enhanceScreen(); } }, 'Đặt đủ'));
+    auto.length ? h('button', { class: 'btn tiny', disabled: auto.join() === plan.join(), onclick: () => { enhPick = auto; haptic('select'); enhanceScreen(); } }, `Đặt đủ đá ${grade}`) : null,
+    h('button', { class: 'btn tiny', disabled: !plan.length, onclick: () => { enhPick = []; haptic('select'); enhanceScreen(); } }, 'Bỏ hết'));
   const go = h('button', {
     class: 'btn primary big enh-go', disabled: !chk.ok,
     onclick: () => {
-      const r = enhance(S, enhSel, enhK, charmId, rng, enhHigh);
+      const r = enhance(S, enhSel, plan, charmId, rng);
       if (!r.ok) return toast(r.reason);
       persist();
       haptic(r.success ? 'success' : 'error');
-      enhK = -1;
+      enhPick = null; // lần sau lại tự đặt đá đúng cấp; đá cấp cao phải bấm chọn lại
       enhCharmPick = 'auto';
       enhanceScreen(r);
     },
   }, iconImg('anvil', 20), ` Cường hoá lên +${probe.n}`);
   return h('div', {}, strip,
-    h('div', { class: 'enh-panel' }, head, slots, charmRow, highToggle, useLine, empty ? null : ctrl, info,
+    h('div', { class: 'enh-panel' }, head, slots, tray, charmRow, useLine, empty ? null : ctrl, info,
       chk.ok || empty ? null : h('small', { class: 'warn center' }, chk.reason), go));
 }
 // Hiệu ứng sau khi quay: thành công thì loé sáng theo màu cấp mới, xịt thì khói xám
