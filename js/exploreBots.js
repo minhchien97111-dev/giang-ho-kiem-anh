@@ -189,8 +189,10 @@ export function createBots({ S, session, surfaces, monsters, hero, halfOf, tagH,
       const dmg = Math.round((14 + b.st.lv * 9) * rand(0.85, 1.15) * (crit ? 1.6 : 1));
       const hy = m.y - Math.min(52, tagH(m) * 0.5);
       number(m.x, hy, crit ? `${dmg}!` : `${dmg}`, crit ? '#ffd24a' : '#ffffff', crit);
-      slashes.push({ x: m.x - b.facing * 4, y: hy + 6, dir: b.facing, c: TRAIL[b.r.el] || '#ffffff', age: 0, life: 0.28 });
-      burst(m.x, hy + 6, TRAIL[b.r.el] || '#ffffff', crit ? 12 : 6, crit ? 120 : 80);
+      const wt = glowTier(b.st.p[0]); // vũ khí đã cường hoá: vệt chém theo màu sáng của vũ khí như nhân vật chính
+      const sc = (wt && weaponColor(wt, Math.random())) || TRAIL[b.r.el] || '#ffffff';
+      slashes.push({ x: m.x - b.facing * 4, y: hy + 6, dir: b.facing, c: sc, age: 0, life: 0.28 });
+      burst(m.x, hy + 6, sc, crit ? 12 : 6, crit ? 120 : 80);
       if (f.hits >= f.need) { f.end = f.t + 0.85; m.dying = now; }
       else if (Math.random() < 0.45) f.ctr = f.t + 0.45;
     }
@@ -342,33 +344,12 @@ export function createBots({ S, session, surfaces, monsters, hero, halfOf, tagH,
   }
 
   // ---------- Vẽ ----------
-  function aura(ctx, b, T) {
-    const tier = glowTier(b.st.p[0]);
-    if (tier < 3) return;
-    const c = weaponColor(tier, T * 0.3) || '#ffffff';
-    const k = 0.75 + 0.25 * Math.sin(T * 3 + b.x * 0.01);
-    ctx.save();
-    const g = ctx.createRadialGradient(0, -34, 4, 0, -34, 46);
-    g.addColorStop(0, c + Math.round(0x50 * k).toString(16).padStart(2, '0'));
-    g.addColorStop(1, c + '00');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.ellipse(0, -34, 30, 46, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = c + Math.round(0xb0 * k).toString(16).padStart(2, '0');
-    ctx.beginPath();
-    ctx.ellipse(0, 1, 18 + 2 * Math.sin(T * 3), 4.5, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
   function pushActors(actors, ctx, T, now, vis) {
     for (const b of bots) {
       if (!vis(b.x)) continue;
       actors.push({
         x: b.x, y: b.y, z: 1.5, air: !!b.jump,
         d: () => {
-          aura(ctx, b, T);
           let state = b.jump ? 'cheer' : b.mode === 'enh' ? 'cast' : b.moving ? 'walk' : 'idle';
           let p = 0;
           const a = b.anim;
@@ -387,7 +368,7 @@ export function createBots({ S, session, surfaces, monsters, hero, halfOf, tagH,
             ctx.stroke();
             ctx.restore();
           }
-          drawFigure(ctx, b.look, b.r.el, { facing: b.facing, t: T + b.x * 0.013, state, p, phase: b.phase });
+          drawFigure(ctx, b.look, b.r.el, { facing: b.facing, t: T + b.x * 0.013, state, p, phase: b.phase, enh: b.st.p[0] });
         },
       });
     }
@@ -476,13 +457,14 @@ export function createBots({ S, session, surfaces, monsters, hero, halfOf, tagH,
     }
     // tên, cấp, vũ khí +, lời nói. Tên chỉ hiện khi không chồng lên tên khác: đứng sát bạn, sát quái hay sát người máy khác,
     // hoặc đang đánh (nhường chỗ cho tên và thanh máu của quái) thì giấu
-    const tags = [{ x: hero.x, y: hero.y }];
-    for (const m of monsters) if (m.alive) tags.push({ x: m.x, y: m.y });
+    // w: nửa bề ngang tên; tên người máy có thêm dòng cấp, vũ khí nên rộng hơn
+    const tags = [{ x: hero.x, y: hero.y, w: 6 }];
+    for (const m of monsters) if (m.alive) tags.push({ x: m.x, y: m.y, w: 6 });
     for (const b of bots) {
       if (!vis(b.x)) continue;
       const top = b.y - 78;
-      const crowd = tags.some((q) => Math.abs(q.x - b.x) < 56 && Math.abs(q.y - b.y) < 40);
-      if (!crowd) tags.push({ x: b.x, y: b.y });
+      const crowd = tags.some((q) => Math.abs(q.x - b.x) < q.w + 50 && Math.abs(q.y - b.y) < 40);
+      if (!crowd) tags.push({ x: b.x, y: b.y, w: 50 });
       if (b.mode !== 'fight' && !crowd) nameTag(b.x, top, b.r.name, '#9fe8ff', `Cấp ${b.st.lv} · Vũ khí +${b.st.p[0]}`);
       if (b.mode === 'enh') bubble(ctx, b.x, top - 18, `Cường hoá${'.'.repeat(1 + (Math.floor(T * 3) % 3))}`, 0.92);
       else if (b.say && now < b.say.until) {

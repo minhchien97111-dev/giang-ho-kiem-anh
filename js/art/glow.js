@@ -2,6 +2,7 @@
 // đốm sáng chạy quanh viền, hạt sáng bay lên. Mặt nạ vũ khí từng dáng nằm trong img/vk_<hệ>.png (R: vũ khí, G: da).
 // Mọi lớp tĩnh dựng một lần cho mỗi dáng và mỗi bậc rồi giữ lại, mỗi khung hình chỉ vẽ chồng.
 import { WEAPON_AXIS } from './weapons.js';
+import { HK_AXIS } from './hkWeapons.js';
 
 const PAD = 44; // chừa quanh hình cho quầng sáng
 // c: màu thân, k: độ mạnh, w: bề dày viền, rc: màu viền, n: số đốm chạy quanh viền, pn: số hạt sáng
@@ -29,14 +30,14 @@ function canvas(w, h) {
   c.height = Math.max(1, Math.ceil(h));
   return c;
 }
-export const hasWeaponGlow = (n) => !!WEAPON_AXIS[n];
+export const hasWeaponGlow = (n) => !!(WEAPON_AXIS[n] || HK_AXIS[n]);
 function mask(n) {
   const m = masks.get(n);
   if (m) return typeof m === 'object' ? m : null;
-  if (typeof Image === 'undefined' || typeof document === 'undefined' || !WEAPON_AXIS[n]) { masks.set(n, 'none'); return null; }
+  if (typeof Image === 'undefined' || typeof document === 'undefined' || !hasWeaponGlow(n)) { masks.set(n, 'none'); return null; }
   masks.set(n, 'loading');
   const img = new Image();
-  img.src = new URL(`../../img/vk_${n}.png`, import.meta.url).href;
+  img.src = new URL(HK_AXIS[n] ? `../../img/hk/vk_${n}.png` : `../../img/vk_${n}.png`, import.meta.url).href; // hiệp khách: mỗi ảnh một mặt nạ
   img.decode().then(() => {
     const W = img.naturalWidth;
     const H = img.naturalHeight;

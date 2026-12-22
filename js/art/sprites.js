@@ -3,6 +3,7 @@
 // Ảnh chưa nạp xong hoặc nạp lỗi thì drawSprite trả về false, nơi gọi tự vẽ kiểu cũ.
 import { ATLAS, BODY } from './atlas.js';
 import { WEAPON_AXIS } from './weapons.js';
+import { HK_AXIS } from './hkWeapons.js';
 import { drawWeaponGlow, drawDivine, warmGlow, weaponColor, rainbowColor } from './glow.js';
 import { glowTier, MONS } from '../data.js';
 import { HK } from './hk.js';
@@ -250,10 +251,11 @@ function hkFigure(name) {
   const H = HK_H / (1 - top);
   const M = { h: H, ar, face: [cx, top + 0.2, 0.36] };
   const F = {
-    mon: name, M, u: H / h, w: H * (w / h), h: H, fly: false, wide: false,
+    mon: name, M, u: H / h, w: H * (w / h), h: H, fly: false, wide: false, glow: !!HK_AXIS[name],
     P: { mon: { s, ax: 0, ay: 0, w, h, x: -w * cx, y: -h } },
     seed: [...name].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 997, 7) / 997,
   };
+  if (F.glow) F.P.mon.vk = { n: name, pc: 'mon', axis: HK_AXIS[name] };
   cache.set(key, F);
   return F;
 }
@@ -355,6 +357,7 @@ function drawMon(g, F, state, t, p, phase) {
   g.scale(F.u * sx, F.u * sy);
   const [img] = pick(q, Math.max(sx, sy));
   g.drawImage(img, q.x, q.y, q.w, q.h);
+  if (GLOW && q.vk) drawWeaponGlow(g, q, q.s.lv[0], q.x, q.y, GLOW); // vũ khí hiệp khách đã cường hoá
   if (flash > 0) {
     g.globalAlpha = Math.min(1, flash);
     g.drawImage(tinted(F, '#ffffff'), q.x, q.y, q.w, q.h);
