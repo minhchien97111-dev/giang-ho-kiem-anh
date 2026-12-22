@@ -120,10 +120,11 @@ export async function petDialog(o, id) {
       const all = Math.min(s.pet.dan, danNeed(s, id, 99));
       parts.push(h('div', { class: 'pd-act' },
         h('div', { class: 'ach-bar' }, h('i', { style: { width: `${g.pct}%` } }), h('span', {}, g.max ? `Cấp ${g.n} (tối đa${st < PET_STAR_MAX ? ', tăng sao để mở thêm' : ''})` : `Còn ${fmt(g.left)} điểm lên cấp ${g.n + 1} / ${g.cap}`)),
-        g.max ? null : h('div', { class: 'pd-btns' },
-          h('button', { class: 'btn small', disabled: s.pet.dan < one, onclick: () => { const r = feedPet(s, id, one); if (!r.ok) return toast(r.reason); did('medium'); } }, iconImg('dan_thu', 18), ` Lên 1 cấp (${fmt(one)})`),
-          h('button', { class: 'btn small', disabled: !all, onclick: () => { const r = feedPet(s, id, all); if (!r.ok) return toast(r.reason); did(r.up ? 'success' : 'medium'); if (r.up) toast(`${p.name} lên cấp ${r.up}`); } }, all ? `Cho ăn ${fmt(all)}` : 'Cho ăn')),
-        g.max ? null : h('small', { class: 'muted' }, `Bạn có ${fmt(s.pet.dan)} Linh Đan`)));
+        // hết cấp của sao này thì nút mờ đi chứ không biến mất: bảng giữ nguyên chiều cao, nút Tăng sao không chạy chỗ khác
+        h('div', { class: 'pd-btns' },
+          h('button', { class: 'btn small', disabled: g.max || s.pet.dan < one, onclick: () => { const r = feedPet(s, id, one); if (!r.ok) return toast(r.reason); did('medium'); } }, iconImg('dan_thu', 18), g.max ? ' Đủ cấp' : ` Lên 1 cấp (${fmt(one)})`),
+          h('button', { class: 'btn small', disabled: g.max || !all, onclick: () => { const r = feedPet(s, id, all); if (!r.ok) return toast(r.reason); did(r.up ? 'success' : 'medium'); if (r.up) toast(`${p.name} lên cấp ${r.up}`); } }, all ? `Cho ăn ${fmt(all)}` : 'Cho ăn')),
+        h('small', { class: 'muted' }, `Bạn có ${fmt(s.pet.dan)} Linh Đan`)));
       if (st < PET_STAR_MAX) {
         const cost = starCost(id, st);
         const last = st + 1 === PET_STAR_MAX;
@@ -131,7 +132,10 @@ export async function petDialog(o, id) {
           h('div', { class: 'pd-star' }, h('span', {}, `Lên ${st + 1} sao: đòn và hộ chủ mạnh hơn, cấp tối đa ${petCap(s, id) + PET_STAR_LEVELS}${last ? ', ra đòn sớm hơn 1 nước' : ''}`)),
           h('button', { class: `btn small ${s.pet.hon >= cost ? 'primary' : ''}`, disabled: s.pet.hon < cost, onclick: () => { const r = starUp(s, id); if (!r.ok) return toast(r.reason); did('success'); toast(`${p.name} đạt ${r.star} sao!`); } },
             iconImg('thu_hon', 18), ` Tăng sao (${fmt(s.pet.hon)}/${fmt(cost)})`)));
-      } else parts.push(h('p', { class: 'gold small center' }, `Đủ ${PET_STAR_MAX} sao: ra đòn sớm hơn 1 nước.`));
+      } else {
+        parts.push(h('div', { class: 'pd-act' }, h('div', { class: 'pd-star gold' }, `Đủ ${PET_STAR_MAX} sao: ra đòn sớm hơn 1 nước.`),
+          h('button', { class: 'btn small', disabled: true }, iconImg('thu_hon', 18), ` Đã đủ sao (${fmt(s.pet.hon)})`)));
+      }
     }
     box.replaceChildren(...parts);
   }

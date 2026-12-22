@@ -92,17 +92,50 @@ syncViewport();
 function walletEl() {
   return h('div', { class: 'wallet' }, iconImg('coin', 16), fmtShort(S.coins), iconImg('da1', 16), fmtShort(totalStones(S)));
 }
+// Đang xem đúng màn này: vẽ lại sau một lần bấm chứ không phải mở màn mới
+const onScreen = (title) => app.querySelector('.screen > .topbar h1')?.textContent === title;
+// Các dải trượt ngang: vẽ lại thì giữ nguyên chỗ đang trượt; ô đang chọn mà khuất thì đưa vào giữa
+const SLIDERS = '.enh-strip, .cp-list, .st-list, .beast-zones';
+function keepSliders(old) {
+  app.querySelectorAll(SLIDERS).forEach((el, i) => {
+    if (old[i]?.c === el.className) el.scrollLeft = old[i].x;
+    const on = el.querySelector(':scope > .on');
+    if (!on) return;
+    const a = el.getBoundingClientRect();
+    const b = on.getBoundingClientRect();
+    // vừa mở màn: phải thấy trọn ô; đang bấm dở: còn thấy một phần thì để yên, khuất hẳn mới kéo vào
+    const cut = old[i]?.c === el.className ? Math.min(b.width, 24) : b.width;
+    if (b.right < a.left + cut || b.left > a.right - cut) el.scrollLeft += b.left - a.left - (a.width - b.width) / 2;
+  });
+}
 function screen(title, back, ...content) {
   dropUndo(title);
+  const again = onScreen(title);
+  const y = again ? window.scrollY : 0; // vẽ lại cùng một màn thì đứng yên chỗ đang cuộn, nút không chạy khỏi ngón tay
+  const old = again ? [...app.querySelectorAll(SLIDERS)].map((el) => ({ c: el.className, x: el.scrollLeft })) : [];
   const top = h('div', { class: 'topbar' },
     back ? h('button', { class: 'btn tiny ghost back', onclick: back }, '‹ Về') : h('span', { class: 'back-space' }),
     h('h1', {}, title),
     S ? walletEl() : h('span'));
-  app.classList.remove('wide');
+  app.classList.toggle('wide', title === 'Nhân vật'); // khung rộng (màn ngang) phải có trước khi đo, không thì thẻ bị cao thừa
   app.replaceChildren(h('div', { class: 'screen' }, top, h('div', { class: 'screen-body' }, ...content)));
-  app.scrollTop = 0;
-  window.scrollTo(0, 0);
+  keepSliders(old);
+  stayAt(y);
 }
+// Cuộn về đúng chỗ y. Nội dung mới ngắn hơn (lọc túi đồ còn vài món) thì chừa trống bên dưới, để trang không bị kéo lên
+function stayAt(y) {
+  const el = app.firstElementChild;
+  el.style.minHeight = '';
+  const lack = y ? y + window.innerHeight - document.documentElement.scrollHeight : 0;
+  if (lack > 0) el.style.minHeight = `${Math.ceil(el.offsetHeight + lack)}px`;
+  window.scrollTo(0, y);
+}
+// Thanh nút ghim ở đáy màn: bấm bao nhiêu lần nút vẫn nằm một chỗ, chữ phía trên dài ngắn thế nào cũng không đẩy nút đi
+const actBar = (cls, ...kids) => h('div', { class: `act-bar ${cls}` }, h('div', { class: 'ab-in' }, ...kids));
+// Vừa đổi việc của nút ghim (hoặc vừa ra dòng tốt hơn) thì bỏ qua cú chạm liền sau, khỏi bấm lỡ tay
+let barHold = 0;
+const holdBar = () => { barHold = performance.now() + 500; };
+const barHeld = () => performance.now() < barHold;
 
 // Dải báo máy không lưu được tiến trình (đầy bộ nhớ, trình duyệt chặn): hiện tới khi lưu lại được, kèm nút chép mã sao lưu
 function saveBar(ok) {
@@ -888,6 +921,7 @@ function arenaFoes() {
 }
 const newArenaSeed = () => { S.arena.seed = 1 + Math.floor(rng() * 1e9); };
 function arena(drill = false) { // drill: quay lại ngay phần sân tập ở cuối trang
+  const here = onScreen('Lôi đài');
   const stakes = arenaStakes(Math.min(MAX_LEVEL, S.level));
   const prizeOf = (st, i) => Math.max(1, Math.round((st * ARENA_FOES[i].pay) / 10) * 10);
   const cards = arenaFoes().map((e, i) => h('div', { class: 'stage arena-card' },
@@ -925,7 +959,7 @@ function arena(drill = false) { // drill: quay lại ngay phần sân tập ở 
     h('div', { class: 'foes' }, FOES.map((f) => h('button', { class: `foe e-${f.element}`, onclick: () => { haptic('light'); practice(f); } },
       h('span', { class: `stage-sprite e-${f.element}` }, portrait(f.look, f.element, 76, { facing: -1, crop: 'bust' })),
       h('b', {}, f.name)))));
-  if (drill) app.querySelector('.drill-hero').scrollIntoView({ block: 'center' });
+  if (drill && !here) app.querySelector('.drill-hero').scrollIntoView({ block: 'center' });
 }
 
 // ---------- Bảng xếp hạng (phần đầu trang Lôi đài) ----------
@@ -1186,7 +1220,6 @@ function beastScreen(viewTabs, claimAllBtn) {
     chips,
     h('h3', { class: 'beast-title' }, grp.title, grp.tower || isTerritoryUnlocked(S, beastGroup) ? null : h('small', { class: 'muted' }, ' · chưa tới')),
     h('div', { class: 'ach-list' }, rows));
-  app.querySelector('.bz.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 
 // ---------- Sân tập: thử từng loại địch, không mất tiền, không tính thắng thua ----------
@@ -1239,7 +1272,7 @@ function shop() {
       h('div', { class: 'shop-info' },
         h('b', {}, iname(id), h('small', { class: 'muted' }, ` · ${SLOT_NAMES[slot]} · cấp 1`)),
         rangeLine(id, 0),
-        n ? h('small', { class: 'gold' }, `Đang có ${n}`) : null),
+        h('small', { class: n ? 'gold' : 'muted' }, n ? `Đang có ${n}` : 'Chưa có')),
       h('div', { class: 'shop-actions' }, h('button', { class: 'btn primary', disabled: S.coins < it.price, onclick: () => doBuy(id) },
         iconImg('coin', 12), ` ${fmt(it.price)}`)));
   });
@@ -1287,7 +1320,7 @@ function charmShop(tabs) {
     const n = S.charms[id] || 0;
     return h('div', { class: 'shop-row' },
       h('div', { class: 'item-ico charm' }, iconImg(id, 44)),
-      h('div', { class: 'shop-info' }, h('b', {}, c.name), h('small', { class: 'muted' }, c.desc), n ? h('small', { class: 'gold' }, `Đang có ${n} lá`) : null),
+      h('div', { class: 'shop-info' }, h('b', {}, c.name), h('small', { class: 'muted' }, c.desc), h('small', { class: n ? 'gold' : 'muted' }, n ? `Đang có ${n} lá` : 'Chưa có')),
       h('div', { class: 'shop-actions' }, h('button', {
         class: 'btn primary', disabled: S.coins < c.price,
         onclick: async () => {
@@ -1348,13 +1381,25 @@ function stoneUseText(plan) {
   return Object.keys(cnt).map(Number).sort((a, b) => a - b).map((g) => `${cnt[g]} đá ${g}`).join(' + ');
 }
 const charmShort = (id) => CHARMS[id].name.replace(/^Bùa (bảo hộ|chuyển cấp) /, '');
+let enhShown = null;  // thẻ vẽ lần trước: đổi thẻ thì về đầu trang
+let enhFresh = null;  // ô đá vừa đặt vào ('all': cả lò), chỉ ô đó có hiệu ứng rơi vào
 function enhanceScreen(fx = null) {
   const tabs = [['craft', 'Chế tạo'], ['up', 'Cường hoá'], ['reroll', 'Tẩy luyện'], ['stone', 'Túi đá'], ['move', 'Chuyển cấp']];
   const body = enhTab === 'craft' ? craftTab() : enhTab === 'stone' ? stoneBag() : enhTab === 'move' ? moveTab() : enhTab === 'reroll' ? rerollTab() : enhanceTab();
   screen('Lò rèn', hub,
     h('div', { class: 'tabs forge-tabs' }, tabs.map(([k, label]) => h('button', { class: `tab ${k === enhTab ? 'on' : ''}`, onclick: () => { enhTab = k; enhanceScreen(); } }, label))),
     body);
+  if (enhShown !== enhTab) stayAt(0);
+  enhShown = enhTab;
+  enhFresh = null;
   if (fx) playEnhFx(fx);
+}
+// Chỉ số trước và sau khi lên một cấp: mỗi chỉ số một ô, số dài ra cũng không xuống dòng
+function enhStats(g, up) {
+  const a = gstats(g);
+  const b = up ? gstats(g, g.plus + 1) : a;
+  return h('div', { class: 'enh-stats' }, STAT_ORDER.filter((k) => a[k] || b[k]).map((k) => h('div', {},
+    h('span', {}, STAT_NAMES[k]), h('b', {}, statVal(k, a[k] || 0)), up ? h('b', { class: 'to' }, ` → ${statVal(k, b[k] || 0)}`) : null)));
 }
 
 function enhanceTab() {
@@ -1368,9 +1413,13 @@ function enhanceTab() {
     h('div', { class: 'enh-big' }, gIco(sel, 66)),
     h('div', { class: 'shop-info' },
       h('b', { class: `qn r${sel.q || 0}` }, gname(sel), ' ', plusTag(plus)),
-      h('small', { class: 'muted' }, statsText(gstats(sel))),
-      plus < MAX_ENH ? h('small', {}, 'Lên ', plusTag(plus + 1), `: ${statsText(gstats(sel, plus + 1))}`) : h('small', { class: 'gold' }, 'Đã cường hoá tối đa')));
-  if (plus >= MAX_ENH) return h('div', {}, strip, h('div', { class: 'enh-panel' }, head));
+      plus < MAX_ENH ? h('small', { class: 'muted' }, 'Lên ', plusTag(plus + 1), ' được:') : h('small', { class: 'gold' }, 'Đã cường hoá tối đa')));
+  const stats = enhStats(sel, plus < MAX_ENH);
+  if (plus >= MAX_ENH) {
+    return [h('div', {}, strip, h('div', { class: 'enh-panel' }, head, stats)),
+      actBar('', h('div', { class: 'ab-line' }, h('span', { class: 'gold' }, 'Món này đã lên hết cấp, chọn món khác ở hàng trên')),
+        h('button', { class: 'btn big enh-go', disabled: true }, iconImg('anvil', 20), ` Đã đạt +${MAX_ENH}`))];
+  }
 
   const probe = enhanceCheck(S, enhSel, 1, null, true);
   const grade = probe.grade;
@@ -1392,7 +1441,7 @@ function enhanceTab() {
   const maxed = worth >= full;
   const slots = h('div', { class: 'enh-slots' },
     ...Array.from({ length: ENH_SLOTS }, (_, i) => h('button', {
-      class: `enh-slot ${plan[i] ? 'full' : ''} ${plan[i] && plan[i] !== grade ? 'hi' : ''}`,
+      class: `enh-slot ${plan[i] ? 'full' : ''} ${plan[i] && plan[i] !== grade ? 'hi' : ''} ${plan[i] && (enhFresh === 'all' || enhFresh === i) ? 'new' : ''}`,
       onclick: () => {
         if (!plan[i]) return toast('Bấm viên đá ở khay bên dưới để cho vào lò');
         enhPick = plan.filter((_, j) => j !== i); haptic('select'); enhanceScreen();
@@ -1410,7 +1459,8 @@ function enhanceTab() {
     }, useCharm
       ? [iconImg(charmId, 30), h('b', {}, charmShort(charmId)), h('small', {}, fmt(CHARMS[charmId].price))]
       : h('small', {}, need ? (ownedCharms.length ? 'Không dùng bùa' : 'Mua bùa') : 'Không cần bùa')));
-  // Hàng chọn bùa: không dùng, bùa đúng bậc (có hoặc mua), các bùa bậc cao hơn đang có
+  // Hàng chọn bùa: không dùng, bùa đúng bậc (có hoặc mua), các bùa bậc cao hơn đang có.
+  // Ở mốc không cần bùa thì hàng này vẫn giữ chỗ, để lên cấp qua mốc không làm các phần dưới nhảy.
   const charmRow = need ? h('div', { class: 'charm-pick' },
     h('small', { class: 'muted' }, `Bùa bảo hộ (cần bậc ${CHARMS[exactId].name.replace('Bùa bảo hộ ', '')}):`),
     h('div', { class: 'cp-list' },
@@ -1424,7 +1474,9 @@ function enhanceTab() {
             enhCharmPick = id === exactId ? 'auto' : id; haptic('select'); enhanceScreen();
           },
         }, iconImg(id, 24), h('span', {}, h('b', {}, charmShort(id)), h('small', {}, n ? `còn ${n} · giá ${fmt(CHARMS[id].price)}` : `Mua ${fmt(CHARMS[id].price)}`)));
-      }))) : null;
+      }))) : h('div', { class: 'charm-pick' },
+    h('small', { class: 'muted' }, 'Bùa bảo hộ:'),
+    h('div', { class: 'cp-list' }, h('div', { class: 'cp-note' }, `Đang ở mốc +${plus}, xịt không tụt cấp nên không cần bùa`)));
   // Khay đá: mọi loại đá dùng được (đúng cấp trở lên) đang có. Bấm một lần là cho đúng một viên vào lò.
   const kinds = Array.from({ length: MAX_STONE - grade + 1 }, (_, i) => grade + i).filter((g) => (S.stones[g] || 0) > 0);
   const tray = kinds.length ? h('div', { class: 'stone-tray' },
@@ -1437,32 +1489,30 @@ function enhanceTab() {
           if (maxed) return toast(`Đã đủ tỉ lệ tối đa ${ENH_RATE[probe.n]}%`);
           if (plan.length >= ENH_SLOTS) return toast(`Lò chỉ chứa ${ENH_SLOTS} viên`);
           if (left <= 0) return toast(`Hết đá ${g}`);
-          enhPick = [...plan, g]; haptic('select'); enhanceScreen();
+          enhFresh = plan.length; enhPick = [...plan, g]; haptic('select'); enhanceScreen();
         },
       }, iconImg(`da${g}`, 26), h('span', {}, h('b', {}, `Đá ${g}`), h('small', {}, `còn ${fmt(left)}`)));
     }))) : null;
   const empty = !probe.have;
   const higher = plan.some((g) => g !== grade);
-  const useLine = empty
-    ? h('div', { class: 'stone-out' },
-      h('b', { class: 'warn' }, `Hết đá ${grade}`),
-      h('small', {}, `Đá ${grade} rơi ở ${stoneWhere(grade)}${grade > 1 ? `, hoặc hợp từ đá ${grade - 1}` : ''}.`),
-      h('button', { class: 'btn small', onclick: () => { enhTab = 'stone'; enhanceScreen(); } }, iconImg(`da${grade}`, 18), ' Túi đá'))
-    : h('div', { class: 'stone-use' }, h('span', { class: 'muted' }, 'Sẽ dùng'), h('b', { class: higher ? 'warn' : '' }, plan.length ? stoneUseText(plan) + (higher ? ` (tính bằng ${worth} đá ${grade})` : '') : 'chưa đặt đá'));
-  const failText = need ? (useCharm ? `Xịt: bùa giữ nguyên +${plus}` : `Xịt: tụt về +${probe.fall}`) : `Xịt: vẫn giữ +${plus}`;
-  const info = h('div', { class: 'enh-info' },
-    h('div', {}, h('span', { class: 'muted' }, 'Tỉ lệ thành công'), h('b', { class: 'enh-rate' }, `${+chk.chance.toFixed(1)}%`)),
-    h('small', { class: 'muted' }, `Tối đa ${ENH_RATE[probe.n]}% khi đủ ${full} viên đá ${grade}.${grade < MAX_STONE ? ` Đá cao hơn tính gấp đôi mỗi cấp: 1 đá ${grade + 1} bằng 2 đá ${grade}${grade + 2 <= MAX_STONE ? `, 1 đá ${grade + 2} bằng 4 đá ${grade}` : ''}…` : ''}`),
-    h('div', {}, h('span', { class: 'muted' }, 'Tốn'), h('b', {}, iconImg('coin', 14), ` ${fmt(probe.coins)} bạc`)),
-    useCharm ? h('small', { class: 'muted' }, `Dùng 1 ${CHARMS[charmId].name} (giá ${fmt(CHARMS[charmId].price)} bạc)`) : null,
-    h('small', { class: need && !useCharm ? 'warn' : 'muted' }, failText));
+  const stoneOut = empty ? h('div', { class: 'stone-out' },
+    h('b', { class: 'warn' }, `Hết đá ${grade}`),
+    h('small', {}, `Đá ${grade} rơi ở ${stoneWhere(grade)}${grade > 1 ? `, hoặc hợp từ đá ${grade - 1}` : ''}.`),
+    h('button', { class: 'btn small', onclick: () => { enhTab = 'stone'; enhanceScreen(); } }, iconImg(`da${grade}`, 18), ' Túi đá')) : null;
   const auto = autoPick();
   const ctrl = h('div', { class: 'enh-ctrl' },
-    auto.length ? h('button', { class: 'btn tiny', disabled: auto.join() === plan.join(), onclick: () => { enhPick = auto; haptic('select'); enhanceScreen(); } }, `Đặt đủ đá ${grade}`) : null,
+    h('button', { class: 'btn tiny', disabled: !auto.length || auto.join() === plan.join(), onclick: () => { enhFresh = 'all'; enhPick = auto; haptic('select'); enhanceScreen(); } }, `Đặt đủ đá ${grade}`),
     h('button', { class: 'btn tiny', disabled: !plan.length, onclick: () => { enhPick = []; haptic('select'); enhanceScreen(); } }, 'Bỏ hết'));
+  // Phần chữ dài ngắn thất thường để cuối cùng, dưới mọi nút bấm
+  const info = h('div', { class: 'enh-info' },
+    h('div', {}, h('span', { class: 'muted' }, 'Sẽ dùng'), h('b', { class: higher ? 'warn' : '' }, plan.length ? stoneUseText(plan) + (higher ? ` (bằng ${worth} đá ${grade})` : '') : 'chưa đặt đá')),
+    h('div', {}, h('span', { class: 'muted' }, 'Bùa'), h('b', {}, useCharm ? `1 ${CHARMS[charmId].name}` : 'không dùng')),
+    h('small', { class: 'muted' }, `Tối đa ${ENH_RATE[probe.n]}% khi đủ ${full} viên đá ${grade}.${grade < MAX_STONE ? ` Đá cao hơn tính gấp đôi mỗi cấp: 1 đá ${grade + 1} bằng 2 đá ${grade}${grade + 2 <= MAX_STONE ? `, 1 đá ${grade + 2} bằng 4 đá ${grade}` : ''}…` : ''}`));
+  const failText = need ? (useCharm ? `Xịt: bùa giữ +${plus}` : `Xịt: tụt về +${probe.fall}`) : `Xịt: vẫn giữ +${plus}`;
   const go = h('button', {
     class: 'btn primary big enh-go', disabled: !chk.ok,
     onclick: () => {
+      if (barHeld()) return;
       const r = enhance(S, enhSel, plan, charmId, rng);
       if (!r.ok) return toast(r.reason);
       persist();
@@ -1472,9 +1522,13 @@ function enhanceTab() {
       enhanceScreen(r);
     },
   }, iconImg('anvil', 20), ` Cường hoá lên +${probe.n}`);
-  return h('div', {}, strip,
-    h('div', { class: 'enh-panel' }, head, slots, tray, charmRow, useLine, empty ? null : ctrl, info,
-      chk.ok || empty ? null : h('small', { class: 'warn center' }, chk.reason), go));
+  return [
+    h('div', {}, strip, h('div', { class: 'enh-panel' }, head, stats, slots, ctrl, stoneOut || tray, charmRow, info)),
+    actBar('', h('div', { class: 'ab-line' },
+      h('span', {}, 'Tỉ lệ ', h('b', { class: 'enh-rate' }, `${+chk.chance.toFixed(1)}%`)),
+      h('span', {}, iconImg('coin', 14), ` ${fmt(probe.coins)}`),
+      h('small', { class: !chk.ok || (need && !useCharm) ? 'warn' : 'muted' }, chk.ok ? failText : chk.reason)), go),
+  ];
 }
 // Hiệu ứng sau khi quay: thành công thì loé sáng theo màu cấp mới, xịt thì khói xám
 function playEnhFx(r) {
@@ -1486,6 +1540,11 @@ function playEnhFx(r) {
     h('div', { class: 'enh-burst' }),
     ...Array.from({ length: r.success ? 14 : 8 }, (_, i) => h('i', { style: `--a:${(i / (r.success ? 14 : 8)) * 360}deg;--d:${0.6 + (i % 3) * 0.15}s` })),
     h('b', {}, text));
+  // chỉ phủ phần khung đang nhìn thấy (giữa thanh trên và nút ghim), để dòng chữ kết quả không bị khuất
+  const r0 = panel.getBoundingClientRect();
+  const top = Math.max(r0.top, app.querySelector('.topbar').getBoundingClientRect().bottom);
+  const bot = Math.min(r0.bottom, app.querySelector('.act-bar').getBoundingClientRect().top);
+  if (bot - top > 60) { fx.style.top = `${top - r0.top}px`; fx.style.bottom = `${r0.bottom - bot}px`; }
   panel.appendChild(fx);
   setTimeout(() => fx.remove(), 1700);
 }
@@ -1515,37 +1574,38 @@ function rerollTab() {
         haptic('select'); enhanceScreen();
       } }, on ? '🔒' : '🔓') : h('span', { class: 'rr-lock' }, '★'),
       h('div', { class: `rr-cell ${a.dead ? 'dead' : ''}` }, cell(a)),
-      b ? h('div', { class: `rr-cell new ${b.dead ? 'dead' : ''} ${i && !on ? '' : 'same'}` }, cell(b)) : null);
+      b ? h('div', { class: `rr-cell new ${b.dead ? 'dead' : ''} ${i && !on ? '' : 'same'}` }, cell(b))
+        : h('div', { class: 'rr-cell new wait' }, i && !on ? '?' : 'giữ nguyên'));
   });
   const p0 = powerWithLines(S, rrSel, g.st);
   const p1 = fresh ? powerWithLines(S, rrSel, fresh.st) : p0;
   const need = (ico, have, n) => h('span', { class: `need ${have >= n ? '' : 'short'}` }, iconImg(ico, 18), ` ${fmt(have)}/${fmt(n)}`);
   const cost = h('div', { class: 'rr-cost' }, need('coin', S.coins, c.coins), need(`da${c.grade}`, c.have, c.stones), c.tinh ? need('ma_tinh', c.haveTinh, c.tinh) : null);
   const roll = () => {
+    if (barHeld()) return;
     const r = reroll(S, rrSel, [...rrLocks], rng);
     if (!r.ok) return toast(r.reason);
     rrNew = { u: rrSel, lines: r.lines };
+    if (powerWithLines(S, rrSel, r.lines) > p0) holdBar(); // ra dòng mạnh hơn: chạm liền tay không làm mất
     persist(); haptic('medium'); enhanceScreen();
   };
   const take = () => { rerollTake(S, rrSel, rrNew.lines); rrNew = null; persist(); haptic('success'); toast('Đã lấy dòng mới'); enhanceScreen(); };
-  return h('div', {},
+  return [h('div', {},
     h('p', { class: 'muted small' }, 'Quay lại các dòng phụ. Khoá dòng nào thì giữ dòng đó, khoá càng nhiều càng đắt. Dòng chính không đổi.'),
     pickStrip(owned, rrSel, (u) => { rrSel = u; rrLocks = new Set(); rrNew = null; }),
     h('div', { class: 'enh-panel' },
       h('div', { class: 'enh-head' }, h('div', { class: 'enh-big' }, gIco(g, 66)),
         h('div', { class: 'shop-info' }, h('b', { class: `qn r${g.q || 0}` }, gname(g), ' ', plusTag(g.plus)),
           h('small', { class: 'muted' }, `${SLOT_NAMES[ITEMS[g.id].slot]} · cấp ${ITEMS[g.id].level}${findGear(S, rrSel).slot ? ' · đang mặc' : ''}`))),
-      fresh ? h('div', { class: 'rr-row head' }, h('span'), h('small', {}, 'Dòng đang có'), h('small', {}, 'Dòng mới')) : null,
+      h('div', { class: 'rr-row head' }, h('span'), h('small', {}, 'Dòng đang có'), h('small', {}, 'Dòng mới')),
       rows,
-      fresh ? h('div', { class: `gi-power ${p1 > p0 ? 'up' : p1 < p0 ? 'down' : ''}` }, iconImg('luc_chien', 16), ` Lực chiến khi mặc ${fmt(p0)} → `, h('b', {}, fmt(p1))) : null,
-      cost,
-      c.ok ? null : h('small', { class: 'warn center' }, c.reason),
-      fresh
-        ? h('div', { class: 'rr-btns' },
-          h('button', { class: `btn big ${p1 > p0 ? '' : 'primary'}`, onclick: () => { rrNew = null; haptic('select'); enhanceScreen(); } }, 'Giữ dòng cũ'),
-          h('button', { class: `btn big ${p1 > p0 ? 'primary' : ''}`, onclick: take }, 'Lấy dòng mới'))
-        : null,
-      h('button', { class: `btn big ${fresh ? '' : 'primary'} enh-go`, disabled: !c.ok, onclick: roll }, iconImg('tay_luyen', 22), fresh ? ' Bỏ dòng mới, tẩy lại' : ' Tẩy luyện')));
+      h('div', { class: `gi-power ${p1 > p0 ? 'up' : p1 < p0 ? 'down' : ''}` }, iconImg('luc_chien', 16), ` Lực chiến khi mặc ${fmt(p0)}`, fresh ? [' → ', h('b', {}, fmt(p1))] : null))),
+  actBar('two',
+    h('div', { class: 'ab-line' }, cost, c.ok ? null : h('small', { class: 'warn' }, c.reason)),
+    h('div', { class: 'rr-btns' },
+      h('button', { class: 'btn', disabled: !fresh, onclick: () => { rrNew = null; haptic('select'); enhanceScreen(); } }, 'Giữ dòng cũ'),
+      h('button', { class: `btn ${fresh && p1 > p0 ? 'primary' : ''}`, disabled: !fresh, onclick: take }, 'Lấy dòng mới')),
+    h('button', { class: `btn big ${fresh && p1 > p0 ? '' : 'primary'} enh-go`, disabled: !c.ok, onclick: roll }, iconImg('tay_luyen', 22), fresh ? ' Bỏ dòng mới, tẩy lại' : ' Tẩy luyện'))];
 }
 
 // ---------- Chế tạo ----------
@@ -1642,8 +1702,8 @@ function stoneBag() {
       g < MAX_STONE ? h('div', { class: 'shop-actions col' },
         h('small', { class: 'muted cost' }, `${MERGE_N} viên + `, iconImg('coin', 12), mergeCoins(g), ` · ${MERGE_RATE[g]}%`),
         h('div', { class: 'shop-actions' },
-          h('button', { class: 'btn tiny', disabled: can < 1, onclick: () => doMerge(1) }, `Hợp 1`),
-          h('button', { class: 'btn tiny primary', disabled: can < 2, onclick: () => doMerge(can) }, `Hợp ${can > 1 ? can : ''}`.trim()))) : null));
+          h('button', { class: 'btn tiny mg1', disabled: can < 1, onclick: () => doMerge(1) }, `Hợp 1`),
+          h('button', { class: 'btn tiny primary mgn', disabled: can < 2, onclick: () => doMerge(can) }, `Hợp ${can > 1 ? can : ''}`.trim()))) : null));
   }
   return h('div', {},
     h('div', { class: 'banner-art' }, iconImg('da10', 34), h('p', {}, `Đá rơi khi hạ địch: lâu la ít, đầu lĩnh khá, trùm mỗi vùng nhiều nhất. Vùng càng xa đá càng cao, tối đa đá 10. Hợp ${MERGE_N} viên cùng cấp được 1 viên cấp trên, có tỉ lệ xịt (xịt thì mất cả ${MERGE_N} viên).`)),
@@ -1673,24 +1733,25 @@ function moveTab() {
         onclick: () => { if (!n) { shopTab = 'charm'; return shop(); } movePick = id === exactId ? null : id; haptic('select'); enhanceScreen(); },
       }, iconImg(id, 24), h('span', {}, h('b', {}, charmShort(id)), h('small', {}, n ? `còn ${n} · giá ${fmt(CHARMS[id].price)}` : `Mua ${fmt(CHARMS[id].price)}`)));
     }))) : null;
-  return h('div', {},
+  return [h('div', {},
     h('p', { class: 'muted small' }, 'Chuyển toàn bộ cấp cường hoá sang món cùng loại có cấp thấp hơn. Món cũ về +0. Cần bùa chuyển cấp mua ở chợ: Sơ (tới +8), Trung (tới +14), Thượng (tới +20).'),
     h('div', { class: 'label' }, 'Chuyển từ'), pickStrip(sources, moveFrom, (u) => { moveFrom = u; moveTo = null; movePick = null; }),
     h('div', { class: 'label' }, 'Sang'), targets.length ? pickStrip(targets, moveTo, (u) => { moveTo = u; }) : h('p', { class: 'muted small' }, 'Không có món cùng loại cấp thấp hơn.'),
-    h('div', { class: 'enh-panel' },
-      to ? h('p', {}, gname(from), ' ', plusTag(from.plus), ' → ', gname(to), ' ', plusTag(from.plus)) : null,
-      pickRow,
-      chk.ok ? h('small', { class: 'muted' }, `Dùng 1 ${CHARMS[chk.charm].name} (giá ${fmt(CHARMS[chk.charm].price)} bạc · đang có ${S.charms[chk.charm]})`) : h('small', { class: 'warn' }, chk.reason),
+    to ? h('div', { class: 'enh-panel' },
+      h('p', {}, gname(from), ' ', plusTag(from.plus), ' → ', gname(to), ' ', plusTag(from.plus)),
+      pickRow) : null),
+  actBar('',
+      h('div', { class: 'ab-line' }, chk.ok ? h('small', { class: 'muted' }, `Dùng 1 ${CHARMS[chk.charm].name} (giá ${fmt(CHARMS[chk.charm].price)} bạc · đang có ${S.charms[chk.charm]})`) : h('small', { class: 'warn' }, chk.reason)),
       h('button', {
-        class: 'btn primary big', disabled: !chk.ok,
+        class: 'btn primary big enh-go', disabled: !chk.ok,
         onclick: async () => {
           const r = transferEnh(S, moveFrom, moveTo, movePick);
           if (!r.ok) return toast(r.reason);
           movePick = null;
           persist(); haptic('success'); toast(`${gname(to)} đã lên +${r.plus}`);
-          pickEnh(moveTo); enhTab = 'up'; enhanceScreen();
+          pickEnh(moveTo); enhTab = 'up'; holdBar(); enhanceScreen();
         },
-      }, 'Chuyển cấp')));
+      }, 'Chuyển cấp'))];
 }
 
 // ---------- Nhân vật ----------
@@ -1737,8 +1798,7 @@ function character(keep = false) {
     }, label, dots[k] ? h('span', { class: 'tab-badge' }, String(dots[k])) : null))),
     body);
   screen('Nhân vật', hub, h('div', { class: 'cv' }, left, right));
-  app.classList.add('wide');
-  if (keep) window.scrollTo(0, y);
+  stayAt(keep ? y : 0);
 }
 
 // Túi đồ: trang bị chưa mặc, thuốc, Tẩy Tủy Đan, trứng và đồ nuôi linh thú, nguyên liệu, đá, bùa
@@ -2073,7 +2133,8 @@ function setsSummary() {
     keys.length ? keys.map((k) => setBlock(k, cnt[k])) : h('small', { class: 'muted' }, 'Chưa mặc món đồ bộ nào. Đồ bộ có ở đồ chế tạo phẩm Sử thi và Thần.'));
 }
 // Một mốc nhánh kỹ năng: hai thẻ, chạm để chọn
-function talentRow(lv) {
+function talentRow(lv, i) {
+  const rowTop = () => app.querySelectorAll('.tal-row')[i]?.getBoundingClientRect().top || 0;
   const cur = talentAt(S, lv);
   const open = S.level >= lv;
   const choose = async (k) => {
@@ -2086,7 +2147,10 @@ function talentRow(lv) {
     }
     const r = pickTalent(S, lv, k);
     if (!r.ok) return toast(r.reason);
-    persist(); haptic('success'); toast(`Đã chọn ${t.name}`); character(true);
+    persist(); haptic('success'); toast(`Đã chọn ${t.name}`);
+    const top = rowTop();
+    character(true);
+    window.scrollBy(0, rowTop() - top); // phần mô tả chiêu phía trên dài thêm một dòng: giữ hàng vừa chạm ở nguyên chỗ
   };
   return h('div', { class: `tal-row ${open ? '' : 'locked'} ${open && !cur ? 'fresh' : ''}` },
     h('span', { class: 'tal-lv' }, h('small', {}, 'Cấp'), h('b', {}, String(lv))),

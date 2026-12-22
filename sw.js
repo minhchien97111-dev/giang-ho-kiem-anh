@@ -1,4 +1,4 @@
-// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.21.1, bản 60c73748183d, 736 tệp.
+// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.21.2, bản 2bead8089d61, 736 tệp.
 // Mỗi bản game là một bộ tệp trọn vẹn trong một kho riêng (theo mã bản): game luôn chạy toàn bộ tệp của MỘT bản,
 // không bao giờ trộn mã cũ với mã mới (trộn là treo ở "Đang tải…").
 // - Mở lần đầu: tải sẵn mọi tệp trừ ảnh trang bị mặc lên người (6 tệp một lúc, hỏng thì thử lại), xong là dùng ngay.
@@ -7,7 +7,7 @@
 //   Tắt hẳn game rồi mở lại cũng được bản mới.
 // - Khi chơi: mọi tệp lấy từ kho của bản đang chạy; tệp nào lúc cài chưa tải được (chỉ có thể là ảnh, video) thì hỏi mạng rồi cất.
 // - Video giữ sáng màn hình (media/) trả đúng từng đoạn khi Safari xin theo đoạn (Range).
-const VERSION = '60c73748183d';
+const VERSION = '2bead8089d61';
 const PREFIX = 'ghka-';
 const CACHE = PREFIX + VERSION;
 const OLD = 'giang-ho-'; // tên kho của cách cũ (mã lấy từ mạng trước): gặp thì thay ngay, khỏi chờ bấm nút
@@ -16,7 +16,7 @@ const LAZY = /^img\/mac\//;
 const FILES = {
   "./": 'c9314e165c',
   "css/battle.css": 'a030f91adf',
-  "css/style.css": '58623e51f1',
+  "css/style.css": '9a21575296',
   "img/app/apple-touch-icon.png": 'a0fa11c79f',
   "img/app/icon-192.png": 'af913f5891',
   "img/app/icon-512.png": '0f1036a12b',
@@ -733,10 +733,10 @@ const FILES = {
   "js/giftcode.js": '1488f40708',
   "js/idle.js": 'cb7f5e6227',
   "js/level.js": 'e464193c57',
-  "js/main.js": '7c109e2353',
+  "js/main.js": 'cb88d2653e',
   "js/mapEvents.js": '33cf678071',
   "js/moves.js": '5274510c53',
-  "js/petView.js": 'ebff11b84e',
+  "js/petView.js": '56f610d91b',
   "js/petWalk.js": 'c392cca27f',
   "js/pets.js": '385960adff',
   "js/resume.js": '00894e81ca',
@@ -746,7 +746,7 @@ const FILES = {
   "js/talents.js": 'd1ee3e3267',
   "js/ui.js": '0f8f92ff9d',
   "js/update.js": '544ec7eb8c',
-  "js/version.js": 'b2177683c3',
+  "js/version.js": '910c75168e',
   "js/wear.js": 'e9806647ac',
   "manifest.webmanifest": '9a6dc9bc3b',
   "media/giu_sang.mp4": '96acfe6c4e',
