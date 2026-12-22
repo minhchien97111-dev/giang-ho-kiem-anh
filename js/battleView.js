@@ -113,7 +113,8 @@ function plate(f, side, look, boss, gauge) {
   return { el, ava, hpBar, enEl, moEl: moEl || gaEl, update, setGauge };
 }
 
-export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLeave, mode = 'turn' }) {
+// onAuto(bật): người chơi tự bấm nút Tự đánh (đang treo máy thì tắt Tự đánh là tắt luôn treo máy)
+export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLeave, onAuto, mode = 'turn' }) {
   const battle = new Battle({
     player: playerSpec, enemy, rng,
     coinTile: enemy.coinTile, xpTile: enemy.xpTile,
@@ -991,6 +992,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   function toggleAuto(mine = false) {
     auto = !auto;
     if (mine && S.settings) S.settings.auto = auto;
+    if (mine) onAuto?.(auto);
     autoBtn.classList.toggle('on', auto);
     autoBtn.setAttribute('aria-pressed', String(auto)); // đang bật thì nút sáng vàng, chữ giữ nguyên cho khỏi xuống dòng
     fastBtn.hidden = !auto;

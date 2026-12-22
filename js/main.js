@@ -464,7 +464,10 @@ function fightMonster(m) {
   const t = TERRITORIES[i];
   const label = m.rank === 'boss' ? 'Đại chiến' : m.rank === 'elite' ? 'Giữ cổng trại' : m.champ ? 'Tinh anh' : 'Giao tranh';
   const farm = session.farm && session.farm.on ? session.farm : null;
-  fight(m.enemy, { kind: 'campaign', tIndex: i, rank: m.rank || 'normal', title: `${t.place} · ${label}`, theme: THEMES[i].id, farm: !!farm }, (r, battle) => {
+  fight(m.enemy, { kind: 'campaign', tIndex: i, rank: m.rank || 'normal', title: `${t.place} · ${label}`, theme: THEMES[i].id, farm: !!farm,
+    // đang treo máy mà tắt Tự đánh trong trận thì tắt luôn treo máy (đánh nốt trận này bằng tay); bật lại thì treo máy chạy tiếp
+    onAuto: farm ? (on) => { farm.on = on; setWake(on ? farmCfg(S).wake : false); toast(on ? 'Treo máy chạy tiếp' : 'Đã tắt treo máy'); } : null,
+  }, (r, battle) => {
     if (farm) {
       // treo máy: đếm trận, thua liền mấy trận hoặc tự rút lui thì dừng
       if (battle.surrendered) { farm.on = false; setWake(false); } else if (r.win) {
@@ -597,6 +600,7 @@ function fight(enemy, ctx, back) {
     ctx: { ...ctx, coinMult: t.coinMult, xpMult: t.xpMult },
     mode: battleMode(enemy, ctx),
     setLeave: (fn) => { leave = fn; },
+    onAuto: ctx.onAuto,
     onEnd: (battle) => showResult(battle, enemy, ctx, back),
   });
 }
@@ -640,7 +644,7 @@ async function showResult(battle, enemy, ctx, back) {
     floatUp(lines);
     return;
   }
-  if (!r.win && ctx.farm && !battle.surrendered) { back(r, battle); return; } // treo máy thua: không hiện bảng, về map đánh tiếp
+  if (!r.win && ctx.farm && session?.farm?.on && !battle.surrendered) { back(r, battle); return; } // treo máy thua: không hiện bảng, về map đánh tiếp (đã tắt treo máy trong trận thì hiện như thường)
   const lines = rewardLines(r, ctx);
   const body = h('div', {},
     h('div', { class: `result-hero ${r.win ? 'win' : ''}` }, createActor(heroLook(), CLASSES[S.classId].element, { size: 156, state: r.win ? 'cheer' : 'down', enh: weaponPlus(), aura: armorGlow() }).el),
