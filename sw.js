@@ -1,4 +1,4 @@
-// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.21.0, bản c3ca827fe0e8, 736 tệp.
+// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.21.1, bản 60c73748183d, 736 tệp.
 // Mỗi bản game là một bộ tệp trọn vẹn trong một kho riêng (theo mã bản): game luôn chạy toàn bộ tệp của MỘT bản,
 // không bao giờ trộn mã cũ với mã mới (trộn là treo ở "Đang tải…").
 // - Mở lần đầu: tải sẵn mọi tệp trừ ảnh trang bị mặc lên người (6 tệp một lúc, hỏng thì thử lại), xong là dùng ngay.
@@ -7,7 +7,7 @@
 //   Tắt hẳn game rồi mở lại cũng được bản mới.
 // - Khi chơi: mọi tệp lấy từ kho của bản đang chạy; tệp nào lúc cài chưa tải được (chỉ có thể là ảnh, video) thì hỏi mạng rồi cất.
 // - Video giữ sáng màn hình (media/) trả đúng từng đoạn khi Safari xin theo đoạn (Range).
-const VERSION = 'c3ca827fe0e8';
+const VERSION = '60c73748183d';
 const PREFIX = 'ghka-';
 const CACHE = PREFIX + VERSION;
 const OLD = 'giang-ho-'; // tên kho của cách cũ (mã lấy từ mạng trước): gặp thì thay ngay, khỏi chờ bấm nút
@@ -730,10 +730,10 @@ const FILES = {
   "js/exploreBots.js": '0b94741cb0',
   "js/exploreExtras.js": '97f2e02997',
   "js/farm.js": 'fb096fba54',
-  "js/giftcode.js": 'f925160636',
+  "js/giftcode.js": '1488f40708',
   "js/idle.js": 'cb7f5e6227',
   "js/level.js": 'e464193c57',
-  "js/main.js": '6942b457ff',
+  "js/main.js": '7c109e2353',
   "js/mapEvents.js": '33cf678071',
   "js/moves.js": '5274510c53',
   "js/petView.js": 'ebff11b84e',
@@ -746,7 +746,7 @@ const FILES = {
   "js/talents.js": 'd1ee3e3267',
   "js/ui.js": '0f8f92ff9d',
   "js/update.js": '544ec7eb8c',
-  "js/version.js": 'eb9de39368',
+  "js/version.js": 'b2177683c3',
   "js/wear.js": 'e9806647ac',
   "manifest.webmanifest": '9a6dc9bc3b',
   "media/giu_sang.mp4": '96acfe6c4e',

@@ -2147,7 +2147,9 @@ function settings() {
   const useGift = () => {
     const r = redeemCode(S, gift.value);
     if (!r.ok) return toast(r.reason);
-    persist(); gift.value = ''; toast(`Đã nhận ${r.text}`);
+    persist(); gift.value = '';
+    app.querySelector('.topbar .wallet')?.replaceWith(walletEl()); // số tiền ở góc đổi ngay
+    floatUp([h('div', { class: 'gold big' }, iconImg(/bạc/.test(r.text) ? 'coin' : 'da10', 24), ` Đã nhận ${r.text}`)]); // chữ bay, khỏi bị thông báo thành tựu đè mất
   };
   gift.addEventListener('keydown', (e) => { if (e.key === 'Enter') useGift(); });
   screen('Cài đặt', hub,

@@ -20,6 +20,7 @@ export function codeHash(raw) {
 // gift: { coins, stones: { cấp: số } }
 export const CODES = {
   'd2794e9b': { id: 'da10_test', name: 'Thử cường hoá', gift: { stones: { 10: 9999 } } },
+  '103615f9': { id: 'vang_1ty', name: 'Thử tiền', gift: { coins: 1e9 } },
 };
 
 const fmtN = (n) => n.toLocaleString('vi-VN');
