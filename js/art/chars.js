@@ -3,16 +3,20 @@ import { drawPerson } from './people.js';
 import { drawBeast } from './beasts.js';
 import { drawSprite } from './sprites.js';
 import { drawAura } from './aura.js';
-import { lookSize } from '../data.js';
+import { lookSize, glowTier } from '../data.js';
 
 export { SKINS, HAIRS, ELEMENT_CLOTH, PEOPLE, personColors, drawPerson } from './people.js';
 export { BEAST_KINDS, drawBeast } from './beasts.js';
 export { loadSprites, hasSprite, spriteBox, strikeGap } from './sprites.js';
 
 // Vẽ bất kỳ nhân vật nào theo look: { kind, look } hoặc { beast }
-// o.aura: bậc sáng toàn thân của quái mạnh (foeGlow), 0 là không sáng
+// o.aura: bậc sáng toàn thân, 0 là không sáng (quái mạnh: foeGlow; người: theo cấp cường hoá áo)
 export function drawFigure(ctx, look, element, o = {}) {
-  if (o.aura > 0) { drawAura(ctx, o.aura, o.t || 0, auraBox(look), (g) => drawPlain(g, look, element, o)); return; }
+  if (o.aura > 0) {
+    const mask = o.enh ? (g) => drawPlain(g, look, element, { ...o, enh: 0 }) : undefined; // bóng hình không kèm quầng sáng vũ khí
+    drawAura(ctx, o.aura, o.t || 0, auraBox(look), (g) => drawPlain(g, look, element, o), { mask, divine: glowTier(o.enh || 0) < 8 });
+    return;
+  }
   drawPlain(ctx, look, element, o);
 }
 // Khung chứa người đang cử động (vung đòn, lùi khi trúng đòn) cộng quầng sáng

@@ -1,7 +1,7 @@
-// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.15.10, bản 0463ddb6adf5, 408 tệp.
+// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.15.11, bản 0c34c3d29d6c, 408 tệp.
 // Mở lần đầu: tải sẵn mọi tệp. Có bản mới: chỉ tải các tệp đã đổi (so mã băm), tệp khác lấy lại từ bản cũ.
 // Khi chơi: mã (html, js, css) lấy bản mới nếu có mạng (chờ tối đa 3 giây), ảnh lấy từ máy.
-const VERSION = '0463ddb6adf5';
+const VERSION = '0c34c3d29d6c';
 const CACHE = 'giang-ho-' + VERSION;
 const FILES = {
   "./": 'ed26737903',
@@ -374,10 +374,10 @@ const FILES = {
   "js/achieve.js": 'ae64bb0d19',
   "js/art/actor.js": '64c29b266c',
   "js/art/atlas.js": '0e5b964504',
-  "js/art/aura.js": 'e370e26f16',
+  "js/art/aura.js": 'c5698e4063',
   "js/art/backdrops.js": '4912226cc9',
   "js/art/beasts.js": '352d2480b7',
-  "js/art/chars.js": '860c6fab7f',
+  "js/art/chars.js": 'fafe8d370d',
   "js/art/draw.js": 'be5f0bd0ce',
   "js/art/fx.js": '0d6874b0b7',
   "js/art/glow.js": '9c0398e665',
@@ -393,23 +393,23 @@ const FILES = {
   "js/art/weapons.js": '496c11faea',
   "js/art/worldmap.js": '9bad41e70d',
   "js/battle.js": 'e79a155fe0',
-  "js/battleView.js": 'be898d7602',
+  "js/battleView.js": 'cf773283de',
   "js/board.js": '120847c86b',
   "js/boltFrame.js": 'dcc6bfcc90',
   "js/bots.js": '51effe6fad',
   "js/data.js": 'ee1322d8b8',
-  "js/explore.js": '5ee19092e0',
-  "js/exploreBots.js": 'e5232587ae',
+  "js/explore.js": '3bd9eda62d',
+  "js/exploreBots.js": '29857bf15a',
   "js/farm.js": '366bbc4270',
   "js/level.js": 'd8649d00d2',
-  "js/main.js": '0a767162f7',
+  "js/main.js": '0398607754',
   "js/rng.js": 'ac7004acd1',
   "js/save.js": '121e43778b',
   "js/state.js": '8614da1480',
   "js/tg.js": '5186905c55',
   "js/ui.js": '6e3e8c0b31',
   "js/update.js": '874665738e',
-  "js/version.js": 'f65566f89d',
+  "js/version.js": '4bac9e9d0d',
   "manifest.webmanifest": '9a6dc9bc3b',
   "media/giu_sang.mp4": '96acfe6c4e',
 };

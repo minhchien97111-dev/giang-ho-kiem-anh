@@ -20,8 +20,9 @@ function sheet(name, w, h) {
 const rgb = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 
 // g: ngữ cảnh đang ở hệ toạ độ nhân vật (gốc giữa hai bàn chân); box [trái, trên, phải, dưới] chứa cả người lẫn quầng sáng
-// draw(g2): vẽ người vào g2 (cùng hệ toạ độ nhân vật)
-export function drawAura(g, tier, t, box, draw) {
+// draw(g2): vẽ người vào g2 (cùng hệ toạ độ nhân vật); mask: vẽ người để lấy bóng hình (không kèm vũ khí sáng)
+// divine: bậc 8 có vẽ trận bát quái không (vũ khí +20 đã vẽ rồi thì thôi)
+export function drawAura(g, tier, t, box, draw, { mask = draw, divine = true } = {}) {
   const T = GLOW_TIERS[tier];
   if (!T || typeof document === 'undefined') { draw(g); return; }
   const m = g.getTransform();
@@ -38,7 +39,7 @@ export function drawAura(g, tier, t, box, draw) {
   // 1) bóng hình người
   const [off, o] = sheet('off', W, H);
   o.setTransform(k, 0, 0, k, -l * k, -tp * k);
-  draw(o);
+  mask(o);
   o.setTransform(1, 0, 0, 1, 0, 0);
   // 2) bóng hình tô màu
   const [sil, s] = sheet('sil', W, H);
@@ -64,14 +65,14 @@ export function drawAura(g, tier, t, box, draw) {
   bg.shadowBlur = 1.5 + 2 * T.k;
   bg.drawImage(sil, 0, 0, W, H, P - 4000, P, W / q, H / q);
   const u = 1 / k; // đơn vị nhân vật cho 1 điểm ảnh tấm phụ
-  if (tier >= 8) drawDivine(g, t, false);
+  if (tier >= 8 && divine) drawDivine(g, t, false);
   g.save();
   g.globalCompositeOperation = 'lighter';
   g.globalAlpha = A0 * Math.min(1, (0.42 + 0.5 * T.k) * (0.7 + 0.4 * breath));
   g.drawImage(blur, 0, 0, sw, sh, l - P * q * u, tp - P * q * u, sw * q * u, sh * q * u);
   // 4) viền màu sát người
   g.globalCompositeOperation = 'source-over';
-  g.globalAlpha = A0 * (0.75 + 0.2 * breath);
+  g.globalAlpha = A0 * (0.45 + 0.4 * T.k) * (0.85 + 0.15 * breath); // bậc thấp viền nhạt, bậc cao viền đậm
   const rr = 0.9 + 0.35 * T.w; // bề dày viền (đơn vị nhân vật)
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
@@ -122,5 +123,5 @@ export function drawAura(g, tier, t, box, draw) {
     g.fill();
   }
   g.restore();
-  if (tier >= 8) drawDivine(g, t, true);
+  if (tier >= 8 && divine) drawDivine(g, t, true);
 }

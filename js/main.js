@@ -168,6 +168,7 @@ const matIco = (k, size = 34) => h('div', { class: 'item-ico mat' }, iconImg(`ma
 const plusTag = (plus) => (plus ? h('span', { class: `plus g${glowTier(plus)}` }, `+${plus}`) : null);
 const heroLook = () => ({ kind: `hero_${S.classId}`, look: S.look });
 const weaponPlus = () => S.equip.weapon?.plus || 0;
+const armorGlow = () => glowTier(S.equip.armor?.plus || 0); // người sáng toàn thân theo cấp cường hoá áo
 
 // Canvas vẽ theo kích thước thật trên màn hình. back: vẽ một lần; front: vẽ mỗi khung hình (nếu có)
 function liveCanvas(cls, back, front, fps = 30) {
@@ -605,7 +606,7 @@ async function showResult(battle, enemy, ctx, back) {
   if (!r.win && ctx.farm && !battle.surrendered) { back(r, battle); return; } // treo máy thua: không hiện bảng, về map đánh tiếp
   const lines = rewardLines(r, ctx);
   const body = h('div', {},
-    h('div', { class: `result-hero ${r.win ? 'win' : ''}` }, createActor(heroLook(), CLASSES[S.classId].element, { size: 156, state: r.win ? 'cheer' : 'down', enh: weaponPlus() }).el),
+    h('div', { class: `result-hero ${r.win ? 'win' : ''}` }, createActor(heroLook(), CLASSES[S.classId].element, { size: 156, state: r.win ? 'cheer' : 'down', enh: weaponPlus(), aura: armorGlow() }).el),
     h('p', {}, r.win ? `Bạn đã đánh bại ${enemy.name}.` : battle.surrendered ? 'Bạn đã rút lui khỏi trận.' : `${enemy.name} quá mạnh. Hãy luyện thêm, mua trang bị hoặc dùng hệ khắc chế.`),
     h('ul', { class: 'rewards' }, lines));
   const buttons = r.win
@@ -817,7 +818,7 @@ function practice(f) {
       const win = battle.winner === 'p';
       const v = await modal({
         title: win ? 'Chiến thắng!' : battle.surrendered ? 'Đã dừng tập' : 'Thất bại',
-        body: h('div', {}, h('div', { class: `result-hero ${win ? 'win' : ''}` }, createActor(meLook, el, { size: 156, state: win ? 'cheer' : 'down', enh: weaponPlus() }).el), h('p', {}, 'Trận tập không tính thưởng phạt.')),
+        body: h('div', {}, h('div', { class: `result-hero ${win ? 'win' : ''}` }, createActor(meLook, el, { size: 156, state: win ? 'cheer' : 'down', enh: weaponPlus(), aura: armorGlow() }).el), h('p', {}, 'Trận tập không tính thưởng phạt.')),
         buttons: [{ label: 'Về sân tập', value: 'back' }, { label: 'Đánh lại', kind: 'primary', value: 'retry' }],
       });
       if (v === 'retry') practice(f); else arena(true);
@@ -1174,7 +1175,7 @@ function character(keep = false) {
     h('div', { class: 'cv-power' }, iconImg('luc_chien', 18), h('span', {}, 'Lực chiến'), h('b', {}, fmt(heroPower(S)))),
     h('div', { class: 'cv-doll' },
       h('div', { class: 'cv-col' }, LEFT_SLOTS.map(slotCell)),
-      h('div', { class: `cv-figure e-${c.element}` }, createActor(heroLook(), c.element, { size: 158, state: 'idle', enh: weaponPlus() }).el),
+      h('div', { class: `cv-figure e-${c.element}` }, createActor(heroLook(), c.element, { size: 158, state: 'idle', enh: weaponPlus(), aura: armorGlow() }).el),
       h('div', { class: 'cv-col' }, RIGHT_SLOTS.map(slotCell))),
     bar('hp', 'heart', fmt(t.hp), 100),
     bar('xp', 'star', S.level >= MAX_LEVEL ? 'Cấp tối đa' : `${xpPct.toFixed(1)}%`, xpPct),

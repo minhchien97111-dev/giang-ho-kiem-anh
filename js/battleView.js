@@ -143,7 +143,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   const eScale = (eLook.beast ? 1.4 : eMon ? Math.max(1, Math.min(1.35, 66 / eMon.h)) : 1) * (enemy.boss ? 1.08 : 1);
   const wPlus = S.equip.weapon?.plus || 0;
   const wTier = glowTier(wPlus); // vũ khí đã cường hoá: vệt chém, tia đánh theo màu sáng của vũ khí
-  const pA = createActor(heroLook, battle.p.element, { unit: 2, facing: 1, enh: wPlus });
+  const pA = createActor(heroLook, battle.p.element, { unit: 2, facing: 1, enh: wPlus, aura: glowTier(S.equip.armor?.plus || 0) }); // áo cường hoá: sáng toàn thân
   const strikeColor = (who) => (who === 'p' && wTier ? weaponColor(wTier, Math.random()) : ELEM_COLOR[elemOf(who)]);
   const eA = createActor(eLook, battle.e.element, { unit: 2, facing: -1, aura: foeGlow(enemy) }); // quái mạnh sáng toàn thân
   for (const A of [pA, eA]) { const raw = A.play; A.play = (st, ms = 450) => raw(st, ms / spd); } // múa nhanh theo tốc độ trận

@@ -368,7 +368,7 @@ export function createBots({ S, session, surfaces, monsters, hero, halfOf, tagH,
             ctx.stroke();
             ctx.restore();
           }
-          drawFigure(ctx, b.look, b.r.el, { facing: b.facing, t: T + b.x * 0.013, state, p, phase: b.phase, enh: b.st.p[0] });
+          drawFigure(ctx, b.look, b.r.el, { facing: b.facing, t: T + b.x * 0.013, state, p, phase: b.phase, enh: b.st.p[0], aura: glowTier(b.st.p[4]) }); // p[4]: áo
         },
       });
     }

@@ -7,7 +7,7 @@ import { iconImg } from './art/icons.js';
 import { drawProp2, drawPropRow, drawPlatform2, preloadProps, platParts } from './art/props.js';
 import { loadImg, imgReady, bgSrc, soilOf, topColor, edgeColor, drawPanorama, drawSoil, skyFade, preloadTheme } from './art/backdrops.js';
 import { INK, alpha, roundRectPath, makeCanvas, clamp } from './art/draw.js';
-import { territoryRoster, TERRITORIES, LORE, ELEMENTS, ITEMS, itemName, xpToNext, CHAMP_CHANCE, MONS, lookSize, wideLook, foeGlow } from './data.js';
+import { territoryRoster, TERRITORIES, LORE, ELEMENTS, ITEMS, itemName, xpToNext, CHAMP_CHANCE, MONS, lookSize, wideLook, foeGlow, glowTier } from './data.js';
 import { mapState, isConquered, isTerritoryUnlocked, openChest, totalStones } from './state.js';
 import { MAP_IMG, WORLD_NODES } from './art/worldmap.js';
 import { h, modal, toast, sleep, fmt } from './ui.js';
@@ -71,6 +71,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
   const ms = mapState(S, tIndex);
   const heroLook = { kind: `hero_${S.classId}`, look: S.look };
   const weaponPlus = S.equip.weapon?.plus || 0; // vũ khí sáng theo cấp cường hoá
+  const armorGlow = glowTier(S.equip.armor?.plus || 0); // người sáng toàn thân theo cấp cường hoá áo
   const heroEl = S.classId;
   const G = level.G;
   let running = true;
@@ -1064,7 +1065,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     }
     bots.pushActors(actors, ctx, T, now, vis);
     const hst = !hero.ground ? (hero.vy < 0 ? 'jump' : 'fall') : Math.abs(hero.vx) > 8 ? 'walk' : 'idle';
-    actors.push({ x: hero.x, y: hero.y, z: 2, d: () => drawFigure(ctx, heroLook, heroEl, { facing: hero.facing, t: T, state: hst, phase: hero.phase, enh: weaponPlus }) });
+    actors.push({ x: hero.x, y: hero.y, z: 2, d: () => drawFigure(ctx, heroLook, heroEl, { facing: hero.facing, t: T, state: hst, phase: hero.phase, enh: weaponPlus, aura: armorGlow }) });
     actors.sort((a, b) => a.z - b.z);
     for (const a of actors) {
       const onSurf = a.air || (a === actors[actors.length - 1] && !hero.ground) ? null : a.y;
