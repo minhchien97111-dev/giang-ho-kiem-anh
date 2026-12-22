@@ -987,11 +987,13 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
   // Ảnh toàn cảnh: đáy ảnh nằm dưới mặt đất (bị dải đất che), thị sai ngang 0.3, dọc 0.35
   function drawBackdrop(base) {
     const K = view.K;
-    const img = loadImg(BG).img;
-    ctx.fillStyle = topColor(BG);
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const im = loadImg(BG);
+    const img = im.img;
     const hb = clamp(view.vh * 0.7, 300, 500);
     const bot = (G + 70 - base) - (cam.y - base) * 0.35;
+    // chỉ tô trời phần trên ảnh toàn cảnh (ảnh không có chỗ trong suốt), khỏi tô hai lần cả màn mỗi khung
+    ctx.fillStyle = topColor(BG);
+    ctx.fillRect(0, 0, canvas.width, im.ok ? Math.min(canvas.height, Math.max(0, Math.ceil((bot - hb) * K) + 2)) : canvas.height);
     ctx.setTransform(K, 0, 0, K, 0, 0);
     // ảnh đã thu sẵn về cỡ trên màn (nếu phải thu nhỏ), dán với chế độ mịn mặc định. Không bật chế độ mịn cao ở đây:
     // phóng to thì nhìn như nhau mà chậm hẳn (đo trên WebKit: ~25 ms mỗi khung), lại dính sang mọi hình vẽ sau

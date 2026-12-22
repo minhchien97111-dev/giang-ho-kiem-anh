@@ -207,22 +207,41 @@ function measure(f) {
   f.arcs = [];
   return true;
 }
+// Túi nhiều đồ có cả trăm khung sét: chỉ vẽ khung đang nằm trên màn, và mỗi nhịp vẽ tối đa BUDGET khung, xoay vòng.
+// Khung khuất thì trả tấm vẽ lại cho máy.
+const BUDGET = 10;
+const eye = typeof IntersectionObserver === 'function' ? new IntersectionObserver((list) => {
+  for (const e of list) {
+    const f = e.target.bolt;
+    if (!f) continue;
+    f.vis = e.isIntersecting;
+    if (!f.vis && f.w) { f.cv.width = 0; f.cv.height = 0; f.w = 0; f.seen = false; }
+  }
+}) : null;
 function tick(now) {
   if (!live.size) { running = false; return; }
   requestAnimationFrame(tick);
   if (now - last < 31) return;
-  const dt = Math.min(0.08, (now - last) / 1000);
   last = now;
   const t = now / 1000;
+  let left = BUDGET;
+  const done = [];
   for (const f of live) {
     if (!f.el.isConnected) {
-      if (f.seen || now - f.born > 3000) { live.delete(f); f.cv.width = 0; f.cv.height = 0; }
+      if (f.shown || now - f.born > 3000) { live.delete(f); eye?.unobserve(f.el); f.cv.width = 0; f.cv.height = 0; }
       continue;
     }
+    f.shown = true;
+    if (!f.vis || !left) continue;
     if (!f.seen || ++f.frames % 45 === 0) { if (!measure(f)) continue; }
     f.seen = true;
-    draw(f, t, dt);
+    draw(f, t, Math.min(0.2, (now - (f.at || now - 33)) / 1000));
+    f.at = now;
+    left--;
+    done.push(f);
   }
+  // vừa vẽ xong thì xuống cuối hàng, nhịp sau tới lượt khung khác
+  if (!left) for (const f of done) { live.delete(f); live.add(f); }
 }
 
 export function boltFrame(tier) {
@@ -235,10 +254,11 @@ export function boltFrame(tier) {
   const L = LOOK[tier];
   const f = {
     el, cv, g: cv.getContext('2d'), tier, L, w: 0, h: 0, dpr: 1, S: null, k: 1,
-    arcs: [], sparks: [], frames: 0, seen: false, born: performance.now(), phase: rand(0, 6),
+    arcs: [], sparks: [], frames: 0, seen: false, shown: false, vis: !eye, at: 0, born: performance.now(), phase: rand(0, 6),
     comets: Array.from({ length: L.comet }, (_, i) => ({ pos: rand(0, 1000), speed: rand(0.45, 0.6) * (i ? -1 : 1), dir: i ? -1 : 1 })),
   };
   live.add(f);
+  if (eye) { el.bolt = f; eye.observe(el); }
   if (!running) { running = true; last = performance.now(); requestAnimationFrame(tick); }
   return el;
 }

@@ -39,12 +39,25 @@ function flush(ts) {
     try { cb(ts); } catch (e) { console.error(e); }
   }
 }
+// Nhịp vẽ (pace.js): gap > 0 thì bỏ qua các khung tới sớm hơn gap ms, mọi vòng vẽ của game cùng chậm lại một nhịp
+let gap = 0;
+let lastFlush = 0;
+let watch = null;
+export const setGap = (ms) => { gap = ms; };
+export const watchFrames = (fn) => { watch = fn; };
+function onNative(t) {
+  if (watch) watch(t);
+  if (gap && t > lastFlush && t - lastFlush < gap) { nativeRAF(onNative); return; }
+  nativePending = false;
+  lastFlush = t;
+  flush(t);
+}
 window.requestAnimationFrame = (cb) => {
   const id = ++rid;
   rq.set(id, cb);
   if (!nativePending) {
     nativePending = true;
-    nativeRAF((t) => { nativePending = false; flush(t); });
+    nativeRAF(onNative);
   }
   return id;
 };

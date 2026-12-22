@@ -1,5 +1,6 @@
 // Điểm vào: điều hướng giữa các màn hình.
 import { keepRunning } from './bgclock.js'; // phải nạp đầu tiên: chạy nền khi cửa sổ bị che (treo máy, Tự đánh)
+import { startPace } from './pace.js';
 import { boltFrame } from './boltFrame.js';
 import { markRun, clearRun, takeRun } from './resume.js';
 import {
@@ -96,6 +97,8 @@ function walletEl() {
 const onScreen = (title) => app.querySelector('.screen > .topbar h1')?.textContent === title;
 // Các dải trượt ngang: vẽ lại thì giữ nguyên chỗ đang trượt; ô đang chọn mà khuất thì đưa vào giữa
 const SLIDERS = '.enh-strip, .cp-list, .st-list, .beast-zones';
+const placeNow = () => ({ y: window.scrollY, old: [...app.querySelectorAll(SLIDERS)].map((el) => ({ c: el.className, x: el.scrollLeft })) });
+let place = null; // ghi sẵn trước khi các ô cũ được nhấc sang bản vẽ mới (pickStrip dùng lại ô), vì nhấc ra rồi thì đo không còn đúng
 function keepSliders(old) {
   app.querySelectorAll(SLIDERS).forEach((el, i) => {
     if (old[i]?.c === el.className) el.scrollLeft = old[i].x;
@@ -110,9 +113,9 @@ function keepSliders(old) {
 }
 function screen(title, back, ...content) {
   dropUndo(title);
-  const again = onScreen(title);
-  const y = again ? window.scrollY : 0; // vẽ lại cùng một màn thì đứng yên chỗ đang cuộn, nút không chạy khỏi ngón tay
-  const old = again ? [...app.querySelectorAll(SLIDERS)].map((el) => ({ c: el.className, x: el.scrollLeft })) : [];
+  // vẽ lại cùng một màn thì đứng yên chỗ đang cuộn, nút không chạy khỏi ngón tay
+  const { y, old } = onScreen(title) ? place || placeNow() : { y: 0, old: [] };
+  place = null;
   const top = h('div', { class: 'topbar' },
     back ? h('button', { class: 'btn tiny ghost back', onclick: back }, '‹ Về') : h('span', { class: 'back-space' }),
     h('h1', {}, title),
@@ -539,6 +542,7 @@ function markPlaying() {
 }
 // Đang tự chạy: treo máy trên bản đồ hoặc tự leo tháp
 const autoOn = () => !!((session && session.farm && session.farm.on) || (climb && climb.on));
+startPace({ eco: () => !!(S && S.settings.eco), auto: autoOn });
 setInterval(() => { if (document.visibilityState !== 'hidden' || autoOn()) markPlaying(); }, 3000);
 document.addEventListener('visibilitychange', markPlaying);
 function resume(run) {
@@ -1362,9 +1366,43 @@ let moveFrom = null;
 let moveTo = null;
 let movePick = null; // bùa chuyển cấp người chơi tự chọn (bậc cao hơn bậc cần)
 const gearList = () => allGear(S); // đồ đang mặc trước, rồi đồ trong túi
-const pickStrip = (list, cur, set) => h('div', { class: 'enh-strip' }, list.map((o) => h('button', {
-  class: `enh-pick ${o.u === cur ? 'on' : ''}`, onclick: () => { set(o.u); haptic('select'); enhanceScreen(); },
-}, gIco(o, 38), h('small', {}, `+${o.plus}`))));
+// Ô của món không đổi thì dùng lại, chỉ dựng ô của món vừa đổi: túi vài trăm món mà mỗi lần bấm dựng lại hết là khựng tay
+// Vẽ lại đúng thẻ đang xem mà danh sách món vẫn vậy thì cả dải nằm yên tại chỗ (stripLive), trả về một nút giữ chỗ (stripHole).
+const strips = {};
+let stripLive = null;
+let stripHole = null;
+function pickStrip(name, list, cur, set) {
+  const old = strips[name]?.cells;
+  const stay = stripLive && strips[name]?.el === stripLive && old.size === list.length && [...old.keys()].every((u, i) => u === list[i].u);
+  const st = strips[name] = { set, cells: new Map() };
+  const cells = list.map((o) => {
+    const sig = `${o.id}|${o.plus}|${o.q}|${o.set || ''}`;
+    let c = old?.get(o.u);
+    if (!c || c.sig !== sig || !c.el.isConnected) {
+      c = { sig, el: h('button', { class: 'enh-pick', onclick: () => { strips[name].set(o.u); haptic('select'); enhanceScreen(); } }, gIco(o, 38), h('small', {}, `+${o.plus}`)) };
+    }
+    c.el.classList.toggle('on', o.u === cur);
+    if (stay && old.get(o.u) !== c) old.get(o.u).el.replaceWith(c.el);
+    st.cells.set(o.u, c);
+    return c.el;
+  });
+  st.el = stay ? stripLive : h('div', { class: 'enh-strip' }, cells);
+  return stay ? (stripHole = h('i')) : st.el;
+}
+// Vẽ lại Lò rèn quanh dải chọn món đang nằm yên: chỉ thay phần trên, phần dưới dải, thanh nút và số tiền
+function patchForge([box, bar]) {
+  const { y, old } = place;
+  place = null;
+  const kids = [...box.childNodes];
+  const k = kids.indexOf(stripHole);
+  for (const c of [...stripLive.parentNode.childNodes]) if (c !== stripLive) c.remove();
+  stripLive.before(...kids.slice(0, k));
+  stripLive.after(...kids.slice(k + 1));
+  app.querySelector('.act-bar').replaceWith(bar);
+  app.querySelector('.topbar .wallet').replaceWith(walletEl());
+  keepSliders(old);
+  stayAt(y);
+}
 // Chọn món để cường hoá (từ túi đồ hoặc thanh chọn): đá về tự đặt (đúng cấp), bùa về tự chọn
 function pickEnh(u) { enhSel = u; enhPick = null; enhCharmPick = 'auto'; }
 // Nơi rơi đá cấp g: các vùng giang hồ và các tầng tháp
@@ -1385,8 +1423,13 @@ let enhShown = null;  // thẻ vẽ lần trước: đổi thẻ thì về đầ
 let enhFresh = null;  // ô đá vừa đặt vào ('all': cả lò), chỉ ô đó có hiệu ứng rơi vào
 function enhanceScreen(fx = null) {
   const tabs = [['craft', 'Chế tạo'], ['up', 'Cường hoá'], ['reroll', 'Tẩy luyện'], ['stone', 'Túi đá'], ['move', 'Chuyển cấp']];
+  const here = onScreen('Lò rèn');
+  place = here ? placeNow() : null;
+  stripLive = here && enhShown === enhTab && (enhTab === 'up' || enhTab === 'reroll') ? app.querySelector('.enh-strip') : null;
+  stripHole = null;
   const body = enhTab === 'craft' ? craftTab() : enhTab === 'stone' ? stoneBag() : enhTab === 'move' ? moveTab() : enhTab === 'reroll' ? rerollTab() : enhanceTab();
-  screen('Lò rèn', hub,
+  if (stripHole) patchForge(body);
+  else screen('Lò rèn', hub,
     h('div', { class: 'tabs forge-tabs' }, tabs.map(([k, label]) => h('button', { class: `tab ${k === enhTab ? 'on' : ''}`, onclick: () => { enhTab = k; enhanceScreen(); } }, label))),
     body);
   if (enhShown !== enhTab) stayAt(0);
@@ -1408,7 +1451,7 @@ function enhanceTab() {
   if (!owned.some((g) => g.u === enhSel)) pickEnh((S.equip.weapon || owned[0]).u);
   const sel = findGear(S, enhSel).it;
   const { plus } = sel;
-  const strip = pickStrip(owned, enhSel, (u) => { if (u !== enhSel) pickEnh(u); });
+  const strip = pickStrip('up', owned, enhSel, (u) => { if (u !== enhSel) pickEnh(u); });
   const head = h('div', { class: 'enh-head' },
     h('div', { class: 'enh-big' }, gIco(sel, 66)),
     h('div', { class: 'shop-info' },
@@ -1592,7 +1635,7 @@ function rerollTab() {
   const take = () => { rerollTake(S, rrSel, rrNew.lines); rrNew = null; persist(); haptic('success'); toast('Đã lấy dòng mới'); enhanceScreen(); };
   return [h('div', {},
     h('p', { class: 'muted small' }, 'Quay lại các dòng phụ. Khoá dòng nào thì giữ dòng đó, khoá càng nhiều càng đắt. Dòng chính không đổi.'),
-    pickStrip(owned, rrSel, (u) => { rrSel = u; rrLocks = new Set(); rrNew = null; }),
+    pickStrip('reroll', owned, rrSel, (u) => { rrSel = u; rrLocks = new Set(); rrNew = null; }),
     h('div', { class: 'enh-panel' },
       h('div', { class: 'enh-head' }, h('div', { class: 'enh-big' }, gIco(g, 66)),
         h('div', { class: 'shop-info' }, h('b', { class: `qn r${g.q || 0}` }, gname(g), ' ', plusTag(g.plus)),
@@ -1658,7 +1701,8 @@ function setBlock(k, n) {
     h('div', { class: `set-line ${n >= 4 ? 'on' : ''}` }, h('span', {}, '4 món'), setLineText(st.four)),
     h('div', { class: `set-line ${n >= 6 ? 'on' : ''}` }, h('span', {}, '6 món'), setLineText(st.six)));
 }
-async function doCraft(slot, t) {
+// again: bấm "Chế tiếp" ngay trong bảng kết quả, bảng mới hiện đúng chỗ bảng cũ nên chạm một điểm là chế liên tục được
+async function doCraft(slot, t, again = false) {
   const r = craft(S, slot, t, rng);
   if (!r.ok) return toast(r.reason);
   persist();
@@ -1672,11 +1716,13 @@ async function doCraft(slot, t) {
     h('div', { class: 'cr-ico' }, gIco(g, 64)),
     h('b', { class: `qn r${g.q}` }, gname(g)),
     h('div', {}, rarityTag(g.q), ' ', h('small', { class: 'muted' }, `${SLOT_NAMES[it.slot]} · cấp ${it.level}`)),
-    g.set ? h('div', { class: 'cr-set' }, `Thuộc bộ ${SETS[g.set].name}!`) : null,
+    h('div', { class: `cr-set ${g.set ? '' : 'none'}` }, g.set ? `Thuộc bộ ${SETS[g.set].name}!` : 'Không thuộc bộ nào'), // luôn có dòng này để bảng không cao thấp thất thường
     gearLineRows(g));
   const buttons = [{ label: 'Đóng', value: null }];
   if (S.level >= it.level) buttons.push({ label: 'Mặc', kind: better ? 'primary' : '', value: 'on' });
-  const v = await modal({ title: g.q >= 2 ? (g.set ? 'Ra đồ bộ!' : 'Đồ quý!') : 'Chế tạo xong', body, buttons, dismissable: true });
+  buttons.push({ label: 'Chế tiếp', kind: better ? '' : 'primary', value: 'more', disabled: !craftCheck(S, slot, t).ok });
+  const v = await modal({ cls: `craft-modal ${again ? 'again' : ''}`, title: g.q >= 2 ? (g.set ? 'Ra đồ bộ!' : 'Đồ quý!') : 'Chế tạo xong', body, buttons, dismissable: true });
+  if (v === 'more') return doCraft(slot, t, true);
   if (v === 'on') { const e = equipItem(S, g.u); if (!e.ok) return toast(e.reason); persist(); toast(`Đã mặc ${gname(g)}`); enhanceScreen(); }
 }
 function stoneBag() {
@@ -1735,8 +1781,8 @@ function moveTab() {
     }))) : null;
   return [h('div', {},
     h('p', { class: 'muted small' }, 'Chuyển toàn bộ cấp cường hoá sang món cùng loại có cấp thấp hơn. Món cũ về +0. Cần bùa chuyển cấp mua ở chợ: Sơ (tới +8), Trung (tới +14), Thượng (tới +20).'),
-    h('div', { class: 'label' }, 'Chuyển từ'), pickStrip(sources, moveFrom, (u) => { moveFrom = u; moveTo = null; movePick = null; }),
-    h('div', { class: 'label' }, 'Sang'), targets.length ? pickStrip(targets, moveTo, (u) => { moveTo = u; }) : h('p', { class: 'muted small' }, 'Không có món cùng loại cấp thấp hơn.'),
+    h('div', { class: 'label' }, 'Chuyển từ'), pickStrip('from', sources, moveFrom, (u) => { moveFrom = u; moveTo = null; movePick = null; }),
+    h('div', { class: 'label' }, 'Sang'), targets.length ? pickStrip('to', targets, moveTo, (u) => { moveTo = u; }) : h('p', { class: 'muted small' }, 'Không có món cùng loại cấp thấp hơn.'),
     to ? h('div', { class: 'enh-panel' },
       h('p', {}, gname(from), ' ', plusTag(from.plus), ' → ', gname(to), ' ', plusTag(from.plus)),
       pickRow) : null),
@@ -1819,17 +1865,25 @@ function bagEntries() {
 let bagFilter = 'all';
 const BAG_FILTERS = [['all', 'Tất cả'], ['gear', 'Trang bị'], ['mat', 'Nguyên liệu'], ['stone', 'Đá & Bùa']];
 const bagShow = (e) => bagFilter === 'all' || (bagFilter === 'gear' ? e.kind === 'gear' : bagFilter === 'mat' ? e.kind === 'mat' || e.kind === 'tinh' || e.kind === 'pet' : e.kind === 'stone' || e.kind === 'charm');
+let bagCells = new Map(); // ô trang bị đã dựng (u → { sig, el }), dùng lại khi món không đổi
 function bagPanel() {
+  const kept = bagCells;
+  bagCells = new Map();
   const p0 = heroPower(S);
   const cells = bagEntries().filter(bagShow).map((e) => {
     if (e.kind === 'gear') {
       const it = ITEMS[e.g.id];
       // ▲ xanh: mặc món này thì Lực chiến tăng
       const up = S.level >= it.level && powerIfEquipped(S, e.g.u) > p0;
-      return h('button', { class: `bag-cell ${S.level < it.level ? 'locked' : ''}`, onclick: () => { haptic('select'); gearInfo(e.g.u); } },
+      const sig = `${e.g.id}|${e.g.plus}|${e.g.q}|${e.g.set || ''}|${e.g.lock ? 1 : 0}|${up ? 1 : 0}|${S.level < it.level ? 1 : 0}`;
+      const was = kept.get(e.g.u);
+      if (was && was.sig === sig && was.el.isConnected) { bagCells.set(e.g.u, was); return was.el; }
+      const el = h('button', { class: `bag-cell ${S.level < it.level ? 'locked' : ''}`, onclick: () => { haptic('select'); gearInfo(e.g.u); } },
         gIco(e.g, 34), plusMark(e.g.plus), h('span', { class: 'cell-lv' }, `Lv${it.level}`), e.g.set ? h('span', { class: `cell-setdot ${e.g.lock ? 'shift' : ''}` }) : null,
         up ? h('span', { class: 'cell-up', title: 'Mặc vào tăng Lực chiến' }, '▲') : null,
         e.g.lock ? h('span', { class: 'cell-lock', title: 'Đã khoá' }, '🔒') : null);
+      bagCells.set(e.g.u, { sig, el });
+      return el;
     }
     if (e.kind === 'mat') {
       return h('button', { class: 'bag-cell', onclick: () => { haptic('select'); stackInfo(e); } },
@@ -1870,7 +1924,7 @@ function bagPanel() {
   const matBox = bagFilter === 'all' || bagFilter === 'mat' ? matCleanBox() : null;
   return h('div', {},
     chips,
-    h('div', { class: 'bag-grid' }, cells),
+    h('div', { class: 'bag-blocks' }, Array.from({ length: Math.ceil(cells.length / 24) }, (_, i) => h('div', { class: 'bag-grid' }, cells.slice(i * 24, i * 24 + 24)))),
     h('div', { class: 'bag-foot' },
       h('small', { class: 'muted' }, `${S.gear.length} món đồ · ${fmt(totalMats(S))} nguyên liệu`),
       h('button', { class: 'btn tiny', onclick: () => { sortBag(); persist(); haptic('select'); character(true); } }, 'Sắp xếp')),
@@ -2220,6 +2274,9 @@ function settings() {
     h('label', { class: 'toggle' },
       h('input', { type: 'checkbox', checked: S.settings.haptics, onchange: (e) => { S.settings.haptics = e.target.checked; setHaptics(S.settings.haptics); persist(); } }),
       ' Rung khi xếp hình'),
+    h('label', { class: 'toggle' },
+      h('input', { type: 'checkbox', checked: !!S.settings.eco, onchange: (e) => { S.settings.eco = e.target.checked; persist(); toast(S.settings.eco ? 'Vẽ 30 hình mỗi giây, máy mát hơn' : 'Vẽ 60 hình mỗi giây khi máy còn khoẻ'); } }),
+      h('span', {}, ' Đỡ nóng máy, đỡ hao pin', h('small', { class: 'muted', style: 'display:block' }, 'Hình chạy bớt mượt một chút. Bật khi điện thoại nóng hoặc cả máy bị lag.'))),
     h('h3', {}, 'Sao lưu'),
     h('p', { class: 'muted small' }, 'Tiến trình lưu trong trình duyệt này. Dùng mã sao lưu để chuyển máy.'),
     h('button', { class: 'btn', onclick: async () => { code.value = exportCode(S); code.select(); try { await navigator.clipboard.writeText(code.value); toast('Đã chép mã'); } catch { toast('Hãy tự chép mã bên dưới'); } } }, 'Tạo mã sao lưu'),
