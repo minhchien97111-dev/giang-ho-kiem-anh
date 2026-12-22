@@ -1,7 +1,7 @@
-// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.15.7, bản 261f66d8b5a1, 369 tệp.
+// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.15.8, bản 7678583100b4, 379 tệp.
 // Mở lần đầu: tải sẵn mọi tệp. Có bản mới: chỉ tải các tệp đã đổi (so mã băm), tệp khác lấy lại từ bản cũ.
 // Khi chơi: mã (html, js, css) lấy bản mới nếu có mạng (chờ tối đa 3 giây), ảnh lấy từ máy.
-const VERSION = '261f66d8b5a1';
+const VERSION = '7678583100b4';
 const CACHE = 'giang-ho-' + VERSION;
 const FILES = {
   "./": 'ed26737903',
@@ -247,6 +247,15 @@ const FILES = {
   "img/hk/hk_loi_6.webp": 'e2ddfbedba',
   "img/hk/hk_loi_7.webp": '748fe7ed6a',
   "img/hk/hk_loi_8.webp": '5cc1f98249',
+  "img/hk/hk_thuy_0.webp": 'fffb08165c',
+  "img/hk/hk_thuy_1.webp": '01d39dc392',
+  "img/hk/hk_thuy_2.webp": '6b03ceecc8',
+  "img/hk/hk_thuy_3.webp": '9855a6b469',
+  "img/hk/hk_thuy_4.webp": 'fd666ece43',
+  "img/hk/hk_thuy_5.webp": '0e517cb7b9',
+  "img/hk/hk_thuy_6.webp": '0d0a6b900d',
+  "img/hk/hk_thuy_7.webp": 'fa560f83e1',
+  "img/hk/hk_thuy_8.webp": '013b3f2584',
   "img/ho_hoa.webp": '7361d47586',
   "img/ho_loi.webp": 'c7f0571531',
   "img/ho_thuy.webp": '5df1009c0e',
@@ -344,7 +353,7 @@ const FILES = {
   "js/art/draw.js": 'be5f0bd0ce',
   "js/art/fx.js": '0d6874b0b7',
   "js/art/glow.js": '60ba1270d5',
-  "js/art/hk.js": 'bcd6e28fea',
+  "js/art/hk.js": '9f206bc0a1',
   "js/art/icons.js": '6130aa101a',
   "js/art/people.js": '9b9cc70c17',
   "js/art/props.js": '8b5a4546c5',
@@ -360,17 +369,18 @@ const FILES = {
   "js/boltFrame.js": 'dcc6bfcc90',
   "js/bots.js": '51effe6fad',
   "js/data.js": 'c692581b34',
-  "js/explore.js": '588651986f',
+  "js/explore.js": '16e1cd40a1',
+  "js/exploreBots.js": '03ac2a2913',
   "js/farm.js": '366bbc4270',
   "js/level.js": 'd8649d00d2',
   "js/main.js": '0a767162f7',
   "js/rng.js": 'ac7004acd1',
   "js/save.js": '121e43778b',
-  "js/state.js": 'ba9bc310aa',
+  "js/state.js": '8614da1480',
   "js/tg.js": '5186905c55',
   "js/ui.js": '6e3e8c0b31',
   "js/update.js": '874665738e',
-  "js/version.js": 'a983f12e98',
+  "js/version.js": 'bfe9d57e39',
   "manifest.webmanifest": '9a6dc9bc3b',
   "media/giu_sang.mp4": '96acfe6c4e',
 };

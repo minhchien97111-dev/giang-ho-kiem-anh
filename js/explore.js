@@ -13,6 +13,7 @@ import { MAP_IMG, WORLD_NODES } from './art/worldmap.js';
 import { h, modal, toast, sleep, fmt } from './ui.js';
 import { haptic, setBack } from './tg.js';
 import { farmCfg, farmWants, setWake } from './farm.js';
+import { createBots } from './exploreBots.js';
 
 const STEP = 1 / 120;
 const HALF = PHYS.heroW / 2;
@@ -522,7 +523,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
       if (!farmWants(fcfg, tIndex, m) || (skipUntil.get(m) || 0) > now) continue;
       const stand = m.x - (halfOf(m) + HALF + 6);
       if (stand > gateLimit() && m.x + halfOf(m) + HALF + 6 > gateLimit()) continue; // bên kia cổng trại chưa mở
-      const d = Math.abs(m.x - hero.x) + Math.abs(m.y - hero.y) * 1.6;
+      const d = Math.abs(m.x - hero.x) + Math.abs(m.y - hero.y) * 1.6 + (m.bot ? 400 : 0); // con đang bị người máy đánh thì để sau
       if (d < bestD) { bestD = d; best = m; }
     }
     return best;
@@ -561,6 +562,14 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
   if (farmOn()) { setWake(fcfg.wake); hint.classList.add('hide'); }
   farmHud();
 
+  // ---------- Nhân vật máy ----------
+  // 5 hiệp khách khác cùng luyện ở vùng này: đi trước cổng trại (cổng mở thì tới trước chỗ chủ tướng), không giành quái của bạn
+  const bots = createBots({
+    S, session, surfaces, monsters, hero, halfOf, tagH, surfOf, persist,
+    xRange: () => [level.entranceX + 80, ms.gate ? level.boss.x - 110 : Math.min(gateLimit(), level.elite.x - 50)],
+    isHeroTarget: (m) => m === farmTarget || !!(auto && Math.abs(auto.targetX - m.x) < halfOf(m) + HALF + 40 && Math.abs(surfaces[auto.targetSurf].y - m.y) < 30),
+  });
+
   // Quân bị hạ hiện lại ngay ở chỗ cũ. Nhân vật đang đứng đè lên chỗ đó thì hiện sát trước mặt (không mọc chồng lên người)
   function spawnX(m) {
     const gap = halfOf(m) + HALF + 8;
@@ -594,6 +603,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
   async function encounter(m, asked = false, quiet = false) {
     if (locked) return;
     locked = true;
+    bots.release(m); // người máy đang đánh con này thì nhường
     auto = null;
     input.left = input.right = false;
     hero.vx = 0;
@@ -653,6 +663,11 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     m.moving = 0;
     if (m.fixed) {
       m.facing = hero.x < m.x ? -1 : 1;
+      return;
+    }
+    // đang đỡ đòn người máy (hoặc đang gục) thì đứng yên quay mặt về phía người máy
+    if (m.dying || (m.bot && m.bot.mode === 'fight')) {
+      if (m.bot) m.facing = Math.sign(m.bot.x - m.x) || m.facing;
       return;
     }
     if (locked) return;
@@ -1094,20 +1109,23 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
       actors.push({
         x: m.x, y: m.y, z: 1, m,
         d: () => {
-          const st = m.moving > 0 ? 'walk' : 'idle';
+          const pose = bots.monPose(m, now); // đang đánh với người máy: trúng đòn, ra đòn, gục
+          const st = pose ? pose.state : m.moving > 0 ? 'walk' : 'idle';
           if (m.champ) { champAura(T); ctx.save(); ctx.scale(1.15, 1.15); } // tinh anh to hơn quân thường một chút
           if (m.stun > 0 && Math.floor(now / 120) % 2) ctx.globalAlpha = 0.55;
-          drawFigure(ctx, m.enemy.look, m.enemy.element, { facing: m.facing, t: T + m.x * 0.01, state: st, phase: m.phase });
+          if (pose) ctx.globalAlpha = pose.alpha;
+          drawFigure(ctx, m.enemy.look, m.enemy.element, { facing: m.facing, t: T + m.x * 0.01, state: st, p: pose ? pose.p : 0, phase: m.phase });
           ctx.globalAlpha = 1;
           if (m.champ) { ctx.restore(); champAura(T, true); }
         },
       });
     }
+    bots.pushActors(actors, ctx, T, now, vis);
     const hst = !hero.ground ? (hero.vy < 0 ? 'jump' : 'fall') : Math.abs(hero.vx) > 8 ? 'walk' : 'idle';
     actors.push({ x: hero.x, y: hero.y, z: 2, d: () => drawFigure(ctx, heroLook, heroEl, { facing: hero.facing, t: T, state: hst, phase: hero.phase, enh: weaponPlus }) });
     actors.sort((a, b) => a.z - b.z);
     for (const a of actors) {
-      const onSurf = a === actors[actors.length - 1] && !hero.ground ? null : a.y;
+      const onSurf = a.air || (a === actors[actors.length - 1] && !hero.ground) ? null : a.y;
       ctx.save();
       ctx.translate(a.x, a.y);
       if (onSurf != null) shadow(0, 0, a.m && a.m.enemy.look.mon ? Math.max(12, Math.min(26, lookSize(a.m.enemy.look)[1] * 0.32)) : a.m && a.m.enemy.look.beast ? 25 : a.m && a.m.rank === 'boss' ? 20 : 14);
@@ -1165,6 +1183,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
       }
     }
     for (const n of npcs) if (vis(n.x)) nameTag(n.x, n.y - 76, n.kind === 'villager' ? 'Dân làng' : n.kind === 'monk' ? 'Nhà sư' : 'Cụ đồ', '#c8f0b0');
+    bots.drawOver(ctx, T, now, vis, nameTag); // nhân vật máy: tên, lời nói, vệt chém, số sát thương
     // đứng sát quân địch thì giấu tên mình cho khỏi đè lên tên địch
     const facingFoe = actTarget && (actTarget.it.kind === 'monster' || actTarget.it.kind === 'duel');
     if (!facingFoe) nameTag(hero.x, hero.y - (S.classId === 'hoa' ? 74 : 76), S.name || 'Bạn', '#9ee0ff');
@@ -1240,6 +1259,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     const dot = (x, c, rr) => { mctx.beginPath(); mctx.arc(X(x), cy, rr, 0, Math.PI * 2); mctx.fillStyle = c; mctx.fill(); };
     for (const c of level.chests) if (!ms.chests.includes(c.id)) dot(c.x, '#ffd76a', 2.2);
     for (const m of monsters) if (m.alive) dot(m.x, m.rank === 'boss' ? '#ff5a4a' : m.rank === 'elite' ? '#ffb43a' : m.champ ? '#ffe04a' : '#e88a8a', m.fixed || m.champ ? 3 : 1.8);
+    bots.mini(dot);
     dot(hero.x, '#ffffff', 3.2);
     mctx.lineWidth = 1;
     mctx.strokeStyle = '#2b1d1a';
@@ -1272,6 +1292,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     }
     if (!locked) respawn();
     if (!locked && farmOn()) farmTick(dt);
+    if (!locked) bots.update(dt, now);
     for (const p of fx) { p.age += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 120 * dt; }
     for (let i = fx.length - 1; i >= 0; i--) if (fx[i].age >= fx[i].life) fx.splice(i, 1);
     session.hero = { x: hero.x, y: hero.ground ? hero.y : surfaces[hero.surf].y, facing: hero.facing };
@@ -1291,7 +1312,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
   if (['localhost', '127.0.0.1'].includes(location.hostname)) {
     // advance(giây): chạy mô phỏng ngay lập tức (để thử khi tab chạy nền không có requestAnimationFrame)
     const advance = (sec) => { let t = performance.now(); for (let k = 0; k < sec * 30 && running; k++) { t += 1000 / 30; simulate(1 / 30, t); } return { x: hero.x, y: hero.y, locked }; };
-    window.__explore = { hero, monsters, session, input, tapWorld, jump, isLocked: () => locked, cam, view, surfaces, advance, auto: () => auto };
+    window.__explore = { hero, monsters, bots: bots.list, session, input, tapWorld, jump, isLocked: () => locked, cam, view, surfaces, advance, auto: () => auto };
   }
   return { stop };
 }

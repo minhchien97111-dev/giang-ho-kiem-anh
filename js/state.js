@@ -41,6 +41,7 @@ export function newGame(name, classId, look = 0) {
     ladder: { rank: LADDER_SIZE + 1, best: LADDER_SIZE + 1 }, // hạng trên bảng Lôi đài (101: chưa vào bảng)
     tower: { best: 0 },               // tầng cao nhất đã vượt ở Thông Thiên Tháp
     ach: { done: [], got: [] },       // thành tựu đã đạt / đã nhận thưởng
+    bots: {},                         // nhân vật máy trên bản đồ: id -> { lv, xp, p: cấp cường hoá 6 món } (bots.js)
     // champs: quái tinh anh đã hạ; crits: đòn chí mạng; maxCombo: liên hoàn dài nhất (số đợt ăn); bigGroup: bộ to nhất; bestQ: phẩm đồ chế tốt nhất
     stats: { battles: 0, wins: 0, champs: 0, crits: 0, maxCombo: 0, bigGroup: 0, bestQ: -1 },
     settings: { haptics: true, fast2: false },
@@ -635,6 +636,11 @@ export function sanitize(s) {
   out.tower = { best: Math.max(0, Math.floor(+s.tower?.best || 0)) };
   const ids = (a) => (Array.isArray(a) ? [...new Set(a.filter((x) => typeof x === 'string'))] : []);
   out.ach = { done: ids(s.ach?.done), got: ids(s.ach?.got) };
+  out.bots = {};
+  for (const [id, b] of Object.entries(s.bots && typeof s.bots === 'object' ? s.bots : {})) {
+    if (!/^b\d+_\d$/.test(id) || !b || !Array.isArray(b.p)) continue;
+    out.bots[id] = { lv: Math.max(1, Math.min(MAX_LEVEL, Math.floor(+b.lv) || 1)), xp: Math.max(0, Math.floor(+b.xp) || 0), p: b.p.slice(0, 6).map((v) => Math.max(0, Math.min(20, Math.floor(+v) || 0))) };
+  }
   // Đá: mảng 11 ô; save cũ đổi quặng sắt thành đá 1 (1 đổi 1)
   out.stones = fresh.stones.map((_, g) => (g && Number.isFinite(+s.stones?.[g]) ? Math.max(0, Math.floor(+s.stones[g])) : 0));
   if (Number.isFinite(+s.ore) && s.ore > 0) out.stones[1] += Math.floor(s.ore);
