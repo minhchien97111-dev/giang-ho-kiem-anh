@@ -259,8 +259,8 @@ for (const [id, c] of Object.entries(CHARM_ICON)) {
 // Có tên ở đây thì dùng ảnh vẽ, không thì dùng SVG ở trên.
 const PAINTED = new Set([
   ...[1, 2, 3, 4, 5].flatMap((n) => [`dao${n}`, `kiem${n}`, `truong${n}`, `giap${n}`, `non${n}`, `giay${n}`]),
-  // trang bị theo dòng (bậc 3..10), vài hình bậc thấp, đồ bộ
-  ...['dao', 'kiem', 'truong', 'giap', 'non', 'giay', 'nhan', 'day'].flatMap((k) => [3, 4, 5, 6, 7, 8, 9, 10].map((t) => `tb_${k}_${t}`)),
+  // trang bị theo dòng (bậc 3..12), vài hình bậc thấp, đồ bộ
+  ...['dao', 'kiem', 'truong', 'giap', 'non', 'giay', 'nhan', 'day'].flatMap((k) => [3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((t) => `tb_${k}_${t}`)),
   'tb_nhan_0', 'tb_nhan_1', 'tb_nhan_2', 'tb_day_0', 'tb_day_1', 'tb_day_2', 'tb_truong_1', 'tb_giap_1', 'tb_giay_1', 'tb_kiem_1',
   ...['ac_ma', 'huyen_vu', 'phong_anh', 'thai_cuc'].flatMap((b) => ['dao', 'kiem', 'truong', 'giap', 'non', 'giay', 'nhan', 'day'].map((k) => `bo_${b}_${k}`)),
   'nhan5', 'ngoc_boi5', 'mat_ht', 'mat_tb', 'mat_tt', 'mat_hn',
@@ -271,6 +271,7 @@ const PAINTED = new Set([
   // menu Tháp, Lôi đài, Thành tựu, Cài đặt; lực chiến, kim bài xếp hạng, linh đan, huy chương thành tựu
   'thap', 'loi_dai', 'kim_bai', 'banh_rang', 'linh_dan', 'luc_chien', 'huy_vang', 'huy_bac', 'huy_dong',
   'tu_dong', 'dong_ho', 'tam_dung', 'co_rong', // treo máy
+  'ma_tinh', 'thuy_tien', 'dong_hanh', 'don_nhanh', 'den_dem', 'tay_luyen', 'ma_mon', 'nhanh_chieu', 'luoi', 'bang_khoa', 'phan_hoa', 'chieu_boss', 'o_no', 'o_quet', 'tim_thu', 'tui_dem',
 ]);
 export const isPainted = (name) => PAINTED.has(name);
 export function addPainted(...names) { for (const n of names) PAINTED.add(n); }

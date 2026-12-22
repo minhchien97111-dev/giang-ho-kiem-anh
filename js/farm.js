@@ -13,6 +13,7 @@ export const FARM_DEFAULT = {
   potion: 35,        // uống thuốc khi sinh lực dưới chừng này %
   champ: false,      // đánh cả quái tinh anh
   elite: false,      // đánh cả phó tướng giữ cổng
+  quick: false,      // quân yếu hơn hẳn thì hạ nhanh, khỏi vào trận (idle.js)
   boss: false,       // tỉ thí chủ tướng (chỉ ở vùng đã dẹp yên)
   pick: {},          // theo vùng: tên các loại quân được đánh; chưa có là đánh hết quân thường
   wake: true,        // giữ màn hình sáng khi treo máy
@@ -24,7 +25,7 @@ export function farmCfg(s) {
   const c = { ...FARM_DEFAULT, ...raw };
   const ord = Array.isArray(c.order) ? c.order.filter((k, i, a) => TILE_TYPES.includes(k) && a.indexOf(k) === i) : null;
   c.order = ord && ord.length === TILE_TYPES.length ? ord : null;
-  for (const k of ['prefer45', 'lowHpSam', 'extraFirst', 'potionOn', 'champ', 'elite', 'boss', 'wake']) c[k] = !!c[k];
+  for (const k of ['prefer45', 'lowHpSam', 'extraFirst', 'potionOn', 'champ', 'elite', 'boss', 'quick', 'wake']) c[k] = !!c[k];
   c.skill = typeof c.skill === 'string' && SKILLS[c.skill] ? c.skill : '';
   c.potion = Math.max(5, Math.min(95, Math.round(Number(c.potion) || FARM_DEFAULT.potion)));
   const pick = {};
@@ -66,10 +67,12 @@ export function autoDecide(b) {
   const p = b.p;
   const potAt = pf ? (pf.potionOn ? pf.potion / 100 : -1) : 0.35;
   if (p.hp < p.maxHp * potAt && b.canUseItem('thuoc')) return { item: 'thuoc' };
+  const df = b.aiDefuse(); // bùa của chủ tướng sắp nổ: gỡ trước đã
+  if (df) return { move: df };
   let sk = null;
   const chosen = pf && pf.skill && p.skills.includes(pf.skill) ? pf.skill : '';
   if (chosen) {
-    const S = SKILLS[chosen];
+    const S = b.sk(p, chosen);
     // chiêu đã chọn vô ích lúc này: hồi máu khi máu gần đầy, dựng giáp khi giáp còn dày mà không bị bỏng độc
     const pointless = (S.heal && !S.dmg && p.hp >= p.maxHp * 0.85)
       || (S.armor && !S.dmg && p.armor >= p.maxHp * 0.25 && !(p.status.burn || p.status.poison));

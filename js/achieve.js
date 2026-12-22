@@ -1,8 +1,8 @@
 // Thành tựu: mục tiêu dài hạn, đạt rồi bấm nhận thưởng (bạc, đá). Không đụng DOM.
 // Mỗi thành tựu: id, nhóm, tên, mô tả, need (mốc), val(s) (tiến độ hiện tại), reward { coins, stone: [cấp, số viên] }.
 // Đạt một lần là giữ luôn (ghi vào s.ach.done), dù sau đó tiến độ có giảm (bán đồ, tiêu đá).
-import { TERRITORIES, LADDER_SIZE, MAX_STONE, territoryRoster, towerFoe, towerReward, stoneGrade } from './data.js';
-import { conqueredCount, allGear, setCounts, addStones, BEAST_MILESTONES } from './state.js';
+import { TERRITORIES, HARD_FROM, LADDER_SIZE, MAX_STONE, territoryRoster, towerFoe, towerReward, stoneGrade } from './data.js';
+import { conqueredCount, hardCount, allGear, setCounts, addStones, BEAST_MILESTONES } from './state.js';
 
 const maxPlus = (s) => Math.max(0, ...allGear(s).map((g) => g.plus || 0));
 const maxSet = (s) => Math.max(0, ...Object.values(setCounts(s)));
@@ -37,6 +37,9 @@ export const ACHIEVEMENTS = [
   A('road', 'conq6', 'Hiệp danh vang dội', 'Dẹp yên 6 vùng', 6, conqueredCount, 8000, [5, 3]),
   A('road', 'conq9', 'Trấn áp quần ma', 'Dẹp yên 9 vùng', 9, conqueredCount, 20000, [7, 3]),
   A('road', 'conq12', 'Võ lâm minh chủ', `Dẹp yên cả ${TERRITORIES.length} vùng`, TERRITORIES.length, conqueredCount, 60000, [10, 3]),
+  A('road', 'mong1', 'Bước vào ác mộng', 'Dẹp yên 1 vùng Ác mộng', 1, hardCount, 80000, [10, 4]),
+  A('road', 'mong6', 'Trấn ma', 'Dẹp yên 6 vùng Ác mộng', 6, hardCount, 200000, [10, 8]),
+  A('road', 'mong12', 'Tan ác mộng', `Dẹp yên cả ${HARD_FROM} vùng Ác mộng`, HARD_FROM, hardCount, 500000, [10, 15]),
   A('road', 'lv10', 'Sơ nhập giang hồ', 'Đạt cấp 10', 10, (s) => s.level, 500),
   A('road', 'lv30', 'Tiểu hữu danh khí', 'Đạt cấp 30', 30, (s) => s.level, 3000, [3, 3]),
   A('road', 'lv50', 'Nhất phương cao thủ', 'Đạt cấp 50', 50, (s) => s.level, 8000, [5, 3]),
@@ -123,7 +126,7 @@ export function bestiaryCatalog() {
     seen.add(e.name);
     tower.push(entry(e, towerReward(n).stones.grade, { floor: n }));
   }
-  groups.push({ id: 'tower', title: 'Thông Thiên Tháp', list: tower, tower: true });
+  groups.push({ id: 'tower', title: 'Thông Thiên Tháp và Ác mộng', list: tower, tower: true });
   return (catalog = groups);
 }
 // Tiến độ một loài: n đã hạ, c tinh anh, reached số mốc đã đạt, claimed đã nhận, can số mốc chờ nhận,

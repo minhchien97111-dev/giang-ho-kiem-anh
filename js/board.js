@@ -1,5 +1,8 @@
 // Engine bàn cờ xếp hình (match-3). Thuần logic, không đụng DOM.
-// grid[r][c] = { id, type } | null
+// grid[r][c] = { id, type, sp?, lock?, bomb? } | null
+//   sp: ô thần do bộ từ 5 ô để lại; ăn trúng thì nổ thêm ô chung quanh ('no': nổ 3×3, 'quet': quét cả hàng và cột)
+//   lock: bị chủ tướng giăng lưới, đóng băng, còn chừng này nước đi nữa mới đổi chỗ được (vẫn ăn được nếu ô khác ghép vào)
+//   bomb: phán hỏa của chủ tướng, còn chừng này nước đi nữa thì nổ; ăn được ô đó thì tắt
 
 let nextId = 1;
 export function newTile(type) {
@@ -101,6 +104,59 @@ export function findGroups(grid) {
   });
 }
 
+// ---- Ô thần ----
+export const spOf = (size) => (size >= 6 ? 'quet' : size >= 5 ? 'no' : null);
+export const hasSpecial = (grid) => grid.some((row) => row.some((t) => t && t.sp));
+function blastCells(grid, r, c, sp) {
+  const out = [];
+  const rows = grid.length;
+  const cols = grid[0].length;
+  if (sp === 'quet') {
+    for (let k = 0; k < cols; k++) if (k !== c) out.push([r, k]);
+    for (let k = 0; k < rows; k++) if (k !== r) out.push([k, c]);
+  } else {
+    for (let y = Math.max(0, r - 1); y <= Math.min(rows - 1, r + 1); y++) {
+      for (let x = Math.max(0, c - 1); x <= Math.min(cols - 1, c + 1); x++) if (y !== r || x !== c) out.push([y, x]);
+    }
+  }
+  return out;
+}
+// Các bộ vừa ăn có ô thần thì nổ thêm. Trả về { bursts, blasts }:
+// bursts: các ô bị nổ gộp theo loại, dạng như một nhóm [{ type, cells, size, burst: true }] (có thể chỉ 1, 2 ô); blasts: chỗ nổ [{ r, c, sp }].
+// Ô thần nằm trong vùng nổ thì nổ dây chuyền.
+export function expandBlasts(grid, groups) {
+  const seen = new Set();
+  const queue = [];
+  for (const g of groups) for (const [r, c] of g.cells) { seen.add(r * 100 + c); if (grid[r][c] && grid[r][c].sp) queue.push([r, c]); }
+  const byType = new Map();
+  const blasts = [];
+  while (queue.length) {
+    const [r, c] = queue.shift();
+    const { sp } = grid[r][c];
+    blasts.push({ r, c, sp });
+    for (const [y, x] of blastCells(grid, r, c, sp)) {
+      const t = grid[y][x];
+      if (!t || seen.has(y * 100 + x)) continue;
+      seen.add(y * 100 + x);
+      if (!byType.has(t.type)) byType.set(t.type, []);
+      byType.get(t.type).push([y, x]);
+      if (t.sp) queue.push([y, x]);
+    }
+  }
+  return { bursts: [...byType].map(([type, cells]) => ({ type, cells, size: cells.length, burst: true })), blasts };
+}
+// Chỗ để lại ô thần cho mỗi bộ từ 5 ô: ngay ô vừa đổi chỗ (prefer), không thì ô ở giữa bộ
+export function specialsFrom(groups, prefer = []) {
+  const out = [];
+  for (const g of groups) {
+    const sp = !g.burst && spOf(g.size);
+    if (!sp) continue;
+    const at = g.cells.find(([r, c]) => prefer.some((p) => p[0] === r && p[1] === c)) || g.cells[Math.floor(g.cells.length / 2)];
+    out.push({ r: at[0], c: at[1], type: g.type, sp });
+  }
+  return out;
+}
+
 export function isAdjacent(a, b) {
   return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) === 1;
 }
@@ -111,11 +167,13 @@ export function swapCells(grid, a, b) {
   grid[b[0]][b[1]] = t;
 }
 
-// Liệt kê mọi nước đi tạo được ít nhất một nhóm
+// Liệt kê mọi nước đi tạo được ít nhất một nhóm (ô bị khoá thì không đổi chỗ được).
+// groups gồm cả các ô nổ thêm nếu bộ đó có ô thần.
 export function findMoves(grid) {
   const rows = grid.length;
   const cols = grid[0].length;
   const moves = [];
+  const magic = hasSpecial(grid);
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       for (const [dr, dc] of [[0, 1], [1, 0]]) {
@@ -123,8 +181,10 @@ export function findMoves(grid) {
         const c2 = c + dc;
         if (r2 >= rows || c2 >= cols) continue;
         if (!grid[r][c] || !grid[r2][c2] || grid[r][c].type === grid[r2][c2].type) continue;
+        if (grid[r][c].lock || grid[r2][c2].lock) continue;
         swapCells(grid, [r, c], [r2, c2]);
         const groups = findGroups(grid);
+        if (magic && groups.length) groups.push(...expandBlasts(grid, groups).bursts);
         swapCells(grid, [r, c], [r2, c2]);
         if (groups.length) moves.push({ a: [r, c], b: [r2, c2], groups });
       }
@@ -134,18 +194,26 @@ export function findMoves(grid) {
 }
 
 // Xóa các ô trong nhóm, cho ô rơi xuống, sinh ô mới phía trên.
+// keep: ô thần để lại (specialsFrom), đặt vào chỗ vừa xoá rồi rơi như các ô khác.
 // Trả về thông tin để vẽ hoạt ảnh.
-export function clearAndCollapse(grid, groups, rng, types) {
+export function clearAndCollapse(grid, groups, rng, types, keep = []) {
   const rows = grid.length;
   const cols = grid[0].length;
   const removed = [];
   for (const g of groups) {
     for (const [r, c] of g.cells) {
       if (grid[r][c]) {
-        removed.push({ id: grid[r][c].id, type: grid[r][c].type, r, c });
+        removed.push({ id: grid[r][c].id, type: grid[r][c].type, r, c, ...(grid[r][c].sp ? { sp: grid[r][c].sp } : {}) });
         grid[r][c] = null;
       }
     }
+  }
+  const born = [];
+  for (const k of keep) {
+    if (grid[k.r][k.c]) continue;
+    const t = { ...newTile(k.type), sp: k.sp };
+    grid[k.r][k.c] = t;
+    born.push({ id: t.id, type: t.type, sp: t.sp, r: k.r, c: k.c });
   }
   const moves = [];
   const spawns = [];
@@ -169,7 +237,7 @@ export function clearAndCollapse(grid, groups, rng, types) {
       spawns.push({ id: t.id, type: t.type, fromR: r - empty, toR: r, c });
     }
   }
-  return { removed, moves, spawns };
+  return { removed, born, moves, spawns };
 }
 
 // Thử một nước đi trên bản sao bàn cờ (cho AI tính trước): xoá các bộ, cho ô rơi, lặp đến hết liên hoàn.
@@ -178,11 +246,15 @@ export function clearAndCollapse(grid, groups, rng, types) {
 export function previewMove(grid, a, b) {
   const g = grid.map((row) => row.slice());
   swapCells(g, a, b);
+  const magic = hasSpecial(g);
   const steps = [];
   let groups = findGroups(g);
   while (groups.length && steps.length < 12) {
+    const keep = specialsFrom(groups, steps.length ? [] : [a, b]);
+    if (magic) groups.push(...expandBlasts(g, groups).bursts);
     steps.push(groups);
     for (const gr of groups) for (const [r, c] of gr.cells) g[r][c] = null;
+    for (const k of keep) g[k.r][k.c] = { id: 0, type: k.type, sp: k.sp };
     for (let c = 0; c < g[0].length; c++) {
       let w = g.length - 1;
       for (let r = g.length - 1; r >= 0; r--) if (g[r][c]) { const t = g[r][c]; g[r][c] = null; g[w--][c] = t; }
@@ -211,6 +283,23 @@ export function shuffleGrid(grid, rng, types) {
   const fresh = createGrid(rows, cols, rng, types);
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) grid[r][c].type = fresh[r][c].type;
   return true;
+}
+
+// Đổi loại các ô đã cho sang loại khác mà không tạo ra bộ 3 sẵn (chiêu hút ô kiếm). Trả về các ô đã đổi [{ id, type }]
+export function retype(grid, cells, rng, types) {
+  const out = [];
+  for (const [r, c] of cells) {
+    const t = grid[r][c];
+    const old = t.type;
+    const pool = types.filter((x) => x !== old).sort(() => rng() - 0.5);
+    let ok = false;
+    for (const x of pool) {
+      t.type = x;
+      if (!findGroups(grid).length) { ok = true; break; }
+    }
+    if (ok) out.push({ id: t.id, type: t.type }); else t.type = old;
+  }
+  return out;
 }
 
 export function gridIsFull(grid) {

@@ -3,7 +3,7 @@ import { keepRunning } from './bgclock.js'; // phải nạp đầu tiên: chạy
 import { boltFrame } from './boltFrame.js';
 import {
   GAME_TITLE, itemName, CLASSES, ELEMENTS, ELEMENT_RULE, SKILLS, ITEMS, TERRITORIES, TITLES, SKILL_UNLOCK_LEVELS, MAX_CONSUMABLE,
-  MAX_ENERGY, skillBars, ARENA_NAMES, arenaStakes, ARENA_KINDS, xpToNext, makeEnemy, battleMode, titleFor,
+  MAX_ENERGY, skillBars, ARENA_NAMES, arenaStakes, ARENA_FOES, arenaFoe, ARENA_KINDS, elementMult, ZONES, HARD_FROM, isHard, baseZone, MA_TINH, TOP_TIER, xpToNext, makeEnemy, battleMode, titleFor,
   towerFoe, towerReward, towerLevel, isTowerLord, ladderFoe, LADDER_SIZE, LADDER_REACH, LADDER_MILESTONES, territoryRoster, ladderLevel, foePower,
   MAX_ENH, MAX_STONE, ENH_SLOTS, ENH_RATE, stoneWorth, CHARMS, MERGE_N, MERGE_RATE, glowTier, stoneGrade, mergeCoins, transferTier,
   TILES, TILE_TYPES, MAX_LEVEL, HERO_MAX_LEVEL, SLOTS, SLOT_NAMES, GEAR_LEVELS, ATTRS, POINTS_PER_LEVEL, isGear, qualityOf,
@@ -16,16 +16,20 @@ import {
   allGear, findGear, gearStats, gearLines, pointsLeft, pointsTotal, addPoints, autoPoints, resetPoints,
   setCounts, setBonus, craftCheck, craft, dismantle, totalMats, powerOf as heroPower, ladderTargets,
   xpProgress, foeTier, removeGear, undoRemove, buyBack, toggleLock, junkGear, powerIfEquipped, setLossIfEquipped,
-  stonePlan, usableCharms, charmOf, BEAST_MILESTONES, SOLD_KEEP,
+  stonePlan, usableCharms, charmOf, BEAST_MILESTONES, SOLD_KEEP, rerollCheck, reroll, rerollTake, powerWithLines,
 } from './state.js';
+import { TALENTS, TALENT_LEVELS, talentAt, talentsOpen, talentCost, pickTalent, skillTable, talentsOf } from './talents.js';
+import { PETS, PET_IDS, petUnlocked, petLevel, petProgress, setPet, petSpec } from './pets.js';
+import { moveOf } from './moves.js';
+import { quickLeft, canQuick, quickFight, idleReward, claimIdle, IDLE_MIN } from './idle.js';
 import { farmCfg, saveFarmCfg, setWake, onWakeFail, FARM_LOSS_STOP } from './farm.js';
 import {
   ACHIEVEMENTS, ACH_GROUPS, achProgress, checkAchievements, achClaimable, claimAchievement,
   bestiaryCatalog, beastProgress, beastPending, claimBeast, bestiaryClaimable, claimAll,
 } from './achieve.js';
-import { loadGame, saveGame, deleteSave, exportCode, importCode } from './save.js';
-import { initTelegram, telegramUserName, setBack, hasNativeBack, haptic, setHaptics, inTelegram, onViewChange } from './tg.js';
-import { h, modal, toast, fmt, floatUp } from './ui.js';
+import { loadGame, saveGame, deleteSave, exportCode, importCode, watchSave, claimSave } from './save.js';
+import { haptic, setHaptics, onViewChange } from './device.js';
+import { h, modal, toast, fmt, fmtShort, floatUp } from './ui.js';
 import { iconImg, installOrnaments, preloadTiles } from './art/icons.js';
 import { createActor, portrait } from './art/actor.js';
 import { loadSprites, hasSprite } from './art/chars.js';
@@ -70,31 +74,53 @@ function itemIcon(id, set = null) {
 }
 const iname = (id) => itemName(id, S?.classId);
 
-// Chiều cao màn hình (Telegram có vùng hiển thị riêng)
+// Chiều cao màn hình
 function syncViewport() {
-  const tgH = window.Telegram?.WebApp?.viewportStableHeight;
-  const vh = tgH && tgH > 200 ? tgH : window.innerHeight;
-  document.documentElement.style.setProperty('--vh', `${vh}px`);
+  document.documentElement.style.setProperty('--vh', `${window.innerHeight}px`);
 }
 onViewChange(syncViewport);
 syncViewport();
 
 // ---------- Khung màn hình ----------
 function walletEl() {
-  return h('div', { class: 'wallet' }, iconImg('coin', 16), fmt(S.coins), iconImg('da1', 16), fmt(totalStones(S)));
+  return h('div', { class: 'wallet' }, iconImg('coin', 16), fmtShort(S.coins), iconImg('da1', 16), fmtShort(totalStones(S)));
 }
 function screen(title, back, ...content) {
-  setBack(back || null);
   dropUndo(title);
-  const showOwnBack = back && !hasNativeBack();
   const top = h('div', { class: 'topbar' },
-    showOwnBack ? h('button', { class: 'btn tiny ghost back', onclick: back }, '‹ Về') : h('span', { class: 'back-space' }),
+    back ? h('button', { class: 'btn tiny ghost back', onclick: back }, '‹ Về') : h('span', { class: 'back-space' }),
     h('h1', {}, title),
     S ? walletEl() : h('span'));
   app.classList.remove('wide');
   app.replaceChildren(h('div', { class: 'screen' }, top, h('div', { class: 'screen-body' }, ...content)));
   app.scrollTop = 0;
   window.scrollTo(0, 0);
+}
+
+// Dải báo máy không lưu được tiến trình (đầy bộ nhớ, trình duyệt chặn): hiện tới khi lưu lại được, kèm nút chép mã sao lưu
+function saveBar(ok) {
+  document.getElementById('save-bar')?.remove();
+  if (ok) return toast('Đã lưu lại được tiến trình');
+  document.body.append(h('div', { id: 'save-bar', role: 'alert' },
+    h('span', {}, h('b', {}, 'Chưa lưu được tiến trình. '), 'Bộ nhớ trình duyệt đầy hoặc bị chặn. Đừng đóng game trước khi chép mã sao lưu.'),
+    h('button', { class: 'btn tiny primary', onclick: async () => {
+      const code = exportCode(S);
+      try { await navigator.clipboard.writeText(code); toast('Đã chép mã sao lưu'); } catch {
+        const box = h('textarea', { class: 'input code', rows: 5, readonly: true }, code);
+        modal({ title: 'Mã sao lưu', body: h('div', {}, h('p', {}, 'Chọn hết rồi chép mã này, cất vào ghi chú.'), box), buttons: [{ label: 'Đóng', value: null }] });
+        box.select();
+      }
+    } }, 'Chép mã')));
+}
+// Game vừa được mở ở cửa sổ khác: cửa sổ này thôi lưu, che lại để không đánh uổng công
+function lostTab() {
+  if (session && session.farm) session.farm.on = false;
+  setWake(false);
+  modal({
+    title: 'Game đang mở ở cửa sổ khác',
+    body: h('p', {}, 'Tiến trình chỉ lưu từ một cửa sổ để không ghi đè lên nhau. Cửa sổ này đã dừng.'),
+    buttons: [{ label: 'Chơi ở đây', kind: 'primary', value: true }],
+  }).then(() => location.reload());
 }
 
 // Hỏi lại trước việc làm mất nhân vật (chỉ dùng cho xóa nhân vật, nạp mã sao lưu), bằng hộp thoại của game
@@ -147,6 +173,12 @@ const powerHTML = (foe, who = 'Đối thủ') => {
   const p = heroPower(S);
   return `<p class="power-line ${powerCls(p, foe)}">Lực chiến: bạn <b>${fmt(p)}</b> · ${who} <b class="foe">${fmt(foe)}</b></p>`;
 };
+
+// Chiêu riêng của chủ tướng: tên, tác dụng, cách đối phó
+function moveNote(enemy) {
+  const m = moveOf(enemy);
+  return m ? h('div', { class: 'move-note' }, iconImg('chieu_boss', 28), h('div', {}, h('b', {}, m.name), h('small', {}, `${m.desc}.`), h('small', { class: 'tip' }, m.tip))) : null;
+}
 
 const STAT_NAMES = { ...ATTRS, atk: 'Tấn Công', def: 'P.Thủ', acc: 'Chính Xác', eva: 'Né Tránh', hp: 'Sinh Lực', crit: 'Chí Mạng' };
 const STAT_ORDER = ['atk', 'def', 'hp', 'cl', 'nl', 'tp', 'tl', 'crit'];
@@ -246,7 +278,6 @@ function artCanvas(cls, ready, preload, art, code) {
 
 // ---------- Màn hình chào ----------
 function home() {
-  setBack(null);
   const canvas = h('canvas', { class: 'title-canvas' });
   const wrap = h('div', { class: 'title-screen' },
     canvas,
@@ -258,7 +289,7 @@ function home() {
       h('div', { class: 'title-buttons' },
         S ? h('button', { class: 'btn primary big', onclick: hub }, `Chơi tiếp · ${S.name} (cấp ${S.level})`) : null,
         h('button', { class: `btn ${S ? '' : 'primary'} big`, onclick: startNew }, S ? 'Chơi lại từ đầu' : 'Bắt đầu'),
-        h('p', { class: 'fineprint' }, 'Chơi offline một mình. Tiến trình được lưu trên máy' + (inTelegram ? ' và trong tài khoản Telegram.' : '.')))));
+        h('p', { class: 'fineprint' }, 'Chơi offline một mình. Tiến trình được lưu trên máy.'))));
   app.replaceChildren(wrap);
   const land = () => window.innerWidth > window.innerHeight;
   const btnTop = () => { const b = document.querySelector('.title-screen button'); return b ? b.getBoundingClientRect().top : null; };
@@ -270,7 +301,7 @@ async function startNew() {
   if (S) {
     const ok = await askSure('Xóa nhân vật?', 'Xóa nhân vật hiện tại và chơi lại từ đầu? Mất hết cấp, đồ, tiền.', 'Xóa');
     if (!ok) return;
-    await deleteSave();
+    deleteSave();
     S = null;
   }
   create();
@@ -280,7 +311,7 @@ async function startNew() {
 function create() {
   let classId = 'hoa';
   let look = 0;
-  const nameInput = h('input', { class: 'input', maxlength: 16, placeholder: 'Tên nhân vật', value: telegramUserName() });
+  const nameInput = h('input', { class: 'input', maxlength: 16, placeholder: 'Tên nhân vật' });
   const preview = h('div', { class: 'create-preview' });
   const classBox = h('div', { class: 'class-cards' });
   const lookBox = h('div', { class: 'looks' });
@@ -343,14 +374,14 @@ function create() {
 
 // ---------- Màn chính ----------
 function nextTarget() {
-  for (let i = 0; i < TERRITORIES.length; i++) if (!isConquered(S, i)) return isTerritoryUnlocked(S, i) ? i : null;
+  for (let i = 0; i < ZONES.length; i++) if (!isConquered(S, i)) return isTerritoryUnlocked(S, i) ? i : null;
   return null;
 }
 // Màn chính là màn đi đường ở vùng nhân vật đang đứng (người mới bắt đầu ở làng tân thủ Thanh Khê Thôn).
 // Mọi nút "Về" của các màn khác đều quay lại đây.
 function currentMap() {
   const i = S.at | 0;
-  return i >= 0 && i < TERRITORIES.length && isTerritoryUnlocked(S, i) ? i : 0;
+  return i >= 0 && i < ZONES.length && isTerritoryUnlocked(S, i) ? i : 0;
 }
 function hub() {
   dropUndo(); // ra bản đồ thì thôi hoàn tác của màn trước
@@ -360,7 +391,16 @@ function hub() {
 // ---------- Bản đồ chinh phạt ----------
 function worldMap(selected = null) {
   if (selected == null) selected = nextTarget() ?? 0;
-  const mapBox = h('div', { class: 'world' });
+  // Dẹp xong Thiên Ma Điện thì có thêm tấm bản đồ Ác mộng: cũng 12 vùng đó, số hiệu cộng thêm HARD_FROM
+  const hard = isHard(selected);
+  const from = hard ? HARD_FROM : 0;
+  const zones = ZONES.slice(from, from + HARD_FROM);
+  const modeTabs = isTerritoryUnlocked(S, HARD_FROM) ? h('div', { class: 'tabs world-tabs' },
+    [[false, 'Giang hồ', 'flag'], [true, 'Ác mộng', 'ma_mon']].map(([v, label, ico]) => h('button', {
+      class: `tab ${v === hard ? 'on' : ''}`,
+      onclick: () => { if (v === hard) return; haptic('select'); const t = nextTarget(); worldMap(v ? (t != null && isHard(t) ? t : HARD_FROM) : 0); },
+    }, iconImg(ico, 18), ` ${label}`))) : null;
+  const mapBox = h('div', { class: `world ${hard ? 'hard' : ''}` });
   mapBox.append(h('img', { class: 'world-canvas', src: MAP_IMG, alt: '', draggable: 'false' }));
   const pos = (p) => ({ left: `${p.x * 100}%`, top: `${p.y * 100}%` });
   // Đường hành quân đã đi qua
@@ -370,9 +410,10 @@ function worldMap(selected = null) {
   route.setAttribute('preserveAspectRatio', 'none');
   route.classList.add('route');
   let prev = null;
-  TERRITORIES.forEach((tt, i) => {
+  zones.forEach((tt, k) => {
+    const i = from + k;
     if (!isTerritoryUnlocked(S, i)) return;
-    const n = WORLD_NODES[i];
+    const n = WORLD_NODES[k];
     if (!prev) { prev = n; return; }
     const line = document.createElementNS(svgNS, 'line');
     line.setAttribute('x1', prev.x * 100); line.setAttribute('y1', prev.y * 100); line.setAttribute('x2', n.x * 100); line.setAttribute('y2', n.y * 100);
@@ -382,14 +423,15 @@ function worldMap(selected = null) {
   });
   mapBox.append(route);
   const card = h('div', { class: 'world-card' });
-  const nodes = TERRITORIES.map((tt, i) => {
+  const nodes = zones.map((tt, k) => {
+    const i = from + k;
     const conq = isConquered(S, i);
     const open = isTerritoryUnlocked(S, i);
     const el = h('button', {
       class: `node ${conq ? 'conq' : open ? 'open' : 'locked'} ${i === selected ? 'sel' : ''}`,
-      style: pos(WORLD_NODES[i]),
+      style: pos(WORLD_NODES[k]),
       onclick: () => { haptic('select'); select(i); },
-    }, iconImg(conq ? 'flag' : open ? 'swords' : 'lock', 20), h('span', { class: 'node-label' }, tt.place));
+    }, iconImg(conq ? 'flag' : open ? 'swords' : 'lock', 20), h('span', { class: 'node-label' }, TERRITORIES[k].place));
     mapBox.append(el);
     return el;
   });
@@ -400,29 +442,31 @@ function worldMap(selected = null) {
     const g2 = matGrade(hi + 1);
     return h('div', { class: 'wc-band' },
       h('span', { class: S.level < lo ? 'danger' : S.level < hi + 1 ? 'warn' : 'ok' }, `Quân cấp ${lo}–${hi} · Chủ tướng cấp ${hi + 1}`),
-      h('small', { class: 'muted' }, `Rơi nguyên liệu cấp ${g1 === g2 ? g1 : `${g1}–${g2}`}, đá ${stoneGrade(i)}`));
+      h('small', { class: 'muted' }, `Rơi nguyên liệu cấp ${g1 === g2 ? g1 : `${g1}–${g2}`}, đá ${stoneGrade(i)}${hard ? `, ${MA_TINH}` : ''}`));
   }
   function select(i) {
     selected = i;
-    nodes.forEach((n, k) => n.classList.toggle('sel', k === i));
-    const tt = TERRITORIES[i];
+    nodes.forEach((n, k) => n.classList.toggle('sel', from + k === i));
+    const tt = ZONES[i];
     const conq = isConquered(S, i);
     const open = isTerritoryUnlocked(S, i);
     const ms = S.maps[tt.id];
+    const boss = open ? territoryRoster(i).boss : null;
     const status = conq ? 'Đã dẹp yên' : ms?.gate ? 'Đã phá cổng trại' : open ? 'Chưa giao chiến' : 'Chưa tới được';
     card.replaceChildren(
       h('div', { class: 'wc-head' },
-        h('div', {}, h('b', {}, `${i + 1}. ${tt.place}`), h('small', {}, `${tt.lord} · ${tt.title}`)),
+        h('div', {}, h('b', {}, `${i - from + 1}. ${tt.place}`), h('small', {}, `${tt.lord} · ${tt.title}`)),
         elemTag(tt.element)),
       h('div', { class: 'wc-status' }, h('span', { class: conq ? 'gold' : '' }, status), ms ? h('span', { class: 'muted' }, ` · Rương ${ms.chests.length}/3`) : null),
       bandLine(i),
-      open ? powerLine(foePower(territoryRoster(i).boss), 'Chủ tướng') : null,
+      open ? powerLine(foePower(boss), 'Chủ tướng') : null,
+      open ? moveNote(boss) : null,
       open
         ? h('button', { class: 'btn primary big', onclick: () => goExplore(i, true) }, conq ? 'Vào luyện công' : 'Lên đường')
-        : h('p', { class: 'muted small' }, `Hãy dẹp yên ${TERRITORIES[i - 1].place} trước.`));
+        : h('p', { class: 'muted small' }, `Hãy dẹp yên ${ZONES[i - 1].place} trước.`));
   }
   select(selected);
-  screen('Giang hồ', hub, mapBox, card);
+  screen(hard ? 'Ác mộng' : 'Giang hồ', hub, modeTabs, mapBox, card);
 }
 
 // ---------- Hành quân ----------
@@ -435,6 +479,7 @@ function goExplore(i, fresh = false) {
     session = newSession(S, i);
   }
   if (S.at !== i) { S.at = i; persist(); } // vào lại game thì ở đúng vùng này
+  const gift = takeIdle(); // vừa mở lại game: nhận thưởng luyện công lúc tắt
   const c = CLASSES[S.classId];
   const openWorld = () => worldMap(isConquered(S, i) ? null : i);
   startExplore(app, {
@@ -443,10 +488,9 @@ function goExplore(i, fresh = false) {
     face: portrait(heroLook(), c.element, 52, { crop: 'face' }),
     onMe: () => character(),
     onWorld: openWorld,
-    onBack: () => home(),
     onFarm: () => farmScreen(i),
     menu: [
-      { label: 'Nhân vật', icon: 'bag', tint: '#2a7ad8', badge: pointsLeft(S) > 0, go: () => character() },
+      { label: 'Nhân vật', icon: 'bag', tint: '#2a7ad8', badge: pointsLeft(S) > 0 || talentsOpen(S) > 0, go: () => character() },
       { label: 'Lò rèn', icon: 'anvil', tint: '#d87a1e', go: () => enhanceScreen() },
       { label: 'Chợ', icon: 'coin', tint: '#1f9a6a', go: () => shop() },
       { label: 'Lôi đài', icon: 'loi_dai', tint: '#8a4ae0', go: () => arena() },
@@ -454,17 +498,61 @@ function goExplore(i, fresh = false) {
       { label: 'Thành tựu', icon: 'huy_vang', tint: '#c88a12', badge: achClaimable(S) + bestiaryClaimable(S) > 0, go: () => achScreen() },
       { label: 'Cài đặt', icon: 'banh_rang', tint: '#6a6ea8', go: () => settings() },
     ],
-    // Lực chiến của ta và của đối thủ khi gặp quân địch trên bản đồ
-    powerNote: (m) => powerHTML(foePower(m.enemy)),
+    // Lực chiến của ta và của đối thủ khi gặp quân địch trên bản đồ; chủ tướng thì thêm chiêu riêng
+    powerNote: (m) => powerHTML(foePower(m.enemy)) + (moveNote(m.enemy)?.outerHTML || ''),
+    canQuick: (m) => canQuick(S, m.enemy),
+    quickLeft: () => quickLeft(S),
+    onQuick: (m, farm) => {
+      const q = quickFight(S, m.enemy, i, rng);
+      if (!q.ok) { if (!farm) toast(q.reason); return false; }
+      persist();
+      if (farm) { farm.wins++; farm.lossRow = 0; farm.xp += q.r.xp || 0; farm.coins += q.r.coins || 0; tallyFarm(farm, q.r); }
+      floatUp(rewardLines(q.r, { kind: 'campaign' }, 'div'), { gap: 90, life: 1500 });
+      return true;
+    },
+  });
+  if (gift) showIdle(gift);
+}
+
+// ---------- Luyện công khi tắt game ----------
+// Tắt game (hoặc để nền mà không treo máy) từ 10 phút trở lên: lúc mở lại nhận thưởng, tính tối đa 8 giờ (idle.js)
+let idleFrom = 0;
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { hiddenAt = S && !(session && session.farm && session.farm.on) ? Date.now() : 0; return; }
+  if (!hiddenAt || !S || Date.now() - hiddenAt < IDLE_MIN) return;
+  idleFrom ||= hiddenAt;
+  hiddenAt = 0;
+  if (app.querySelector('.explore') && !document.querySelector('.modal-wrap')) goExplore(currentMap()); // đang ở bản đồ thì nhận luôn
+});
+function takeIdle() {
+  const p = idleFrom ? idleReward(S, idleFrom) : null;
+  idleFrom = 0;
+  if (!p) return null;
+  const r = claimIdle(S, p, rng); // cộng ngay rồi mới báo, lỡ tắt game lúc đang đọc cũng không mất
+  persist();
+  return r;
+}
+function showIdle(r) {
+  const min = Math.floor(r.ms / 60000);
+  const time = min >= 60 ? `${Math.floor(min / 60)} giờ${min % 60 ? ` ${min % 60} phút` : ''}` : `${min} phút`;
+  modal({
+    title: 'Bạn đã về!',
+    body: h('div', { class: 'idle-box' },
+      iconImg('tui_dem', 84),
+      h('p', {}, `Trong ${time} vắng mặt, nhân vật luyện công ở ${ZONES[r.tIndex].place} và được:`),
+      h('ul', { class: 'rewards' }, rewardLines({ coins: r.coins, xp: r.xp, stones: r.stones && r.stones.n ? r.stones : null, mats: r.mats, tinh: r.tinh, levelUps: r.levelUps, newSkills: [] }, { kind: 'campaign' })),
+      h('small', { class: 'muted' }, 'Tắt game từ 10 phút trở lên là có, tính tối đa 8 giờ mỗi lần.')),
+    buttons: [{ label: 'Nhận', kind: 'primary', value: true }],
   });
 }
 
 function fightMonster(m) {
   const i = session.tIndex;
-  const t = TERRITORIES[i];
+  const t = ZONES[i];
   const label = m.rank === 'boss' ? 'Đại chiến' : m.rank === 'elite' ? 'Giữ cổng trại' : m.champ ? 'Tinh anh' : 'Giao tranh';
   const farm = session.farm && session.farm.on ? session.farm : null;
-  fight(m.enemy, { kind: 'campaign', tIndex: i, rank: m.rank || 'normal', title: `${t.place} · ${label}`, theme: THEMES[i].id, farm: !!farm,
+  fight(m.enemy, { kind: 'campaign', tIndex: i, rank: m.rank || 'normal', title: `${t.place} · ${label}`, theme: THEMES[i % THEMES.length].id, farm: !!farm,
     // đang treo máy mà tắt Tự đánh trong trận thì tắt luôn treo máy (đánh nốt trận này bằng tay); bật lại thì treo máy chạy tiếp
     onAuto: farm ? (on) => { farm.on = on; setWake(on ? farmCfg(S).wake : false); toast(on ? 'Treo máy chạy tiếp' : 'Đã tắt treo máy'); } : null,
   }, (r, battle) => {
@@ -501,7 +589,7 @@ function farmScreen(i) {
   const redraw = () => { save(); const y = window.scrollY; farmScreen(i); window.scrollTo(0, y); };
   if (!session || session.tIndex !== i) session = newSession(S, i);
   const roster = session.roster;
-  const t = TERRITORIES[i];
+  const t = ZONES[i];
   const on = !!(session.farm && session.farm.on);
   // các loại quân thường của vùng, gộp theo tên
   const kinds = new Map();
@@ -523,11 +611,12 @@ function farmScreen(i) {
   }, `Cấp ${k.lo === k.hi ? k.lo : `${k.lo}–${k.hi}`} · ${ELEMENTS[k.e.element].name}`, face(k.e)));
   // tuyệt chiêu
   const learned = unlockedSkills(S);
+  const table = skillTable(S);
   const skBtn = (id, label, ico, sub) => h('button', { class: `fm-skill ${c.skill === id ? 'on' : ''}`, onclick: () => { c.skill = id; redraw(); } },
     h('span', { class: 'fm-sk-ico' }, ico), h('b', {}, label), h('small', {}, sub));
   const skills = h('div', { class: 'fm-skills' },
     skBtn('', 'Máy tự chọn', iconImg('tu_dong', 30), 'theo tình thế'),
-    learned.map((id) => skBtn(id, SKILLS[id].name, iconImg(id, 30), `${skillBars(SKILLS[id])} vạch`)));
+    learned.map((id) => skBtn(id, table[id].name, iconImg(id, 30), `${skillBars(table[id])} vạch`)));
   // thứ tự ưu tiên ăn ô
   const order = c.order || ORDER_HINT;
   farmSel = Math.max(0, Math.min(order.length - 1, farmSel));
@@ -563,6 +652,7 @@ function farmScreen(i) {
     h('h3', {}, 'Quái đánh'),
     h('div', { class: 'fm-box' },
       monRows,
+      check('Hạ nhanh quân yếu', c.quick, (v) => { c.quick = v; }, `Quân thường yếu hơn bạn hẳn thì khỏi vào trận. Còn ${quickLeft(S)} lượt, mỗi phút hồi 1 lượt`, iconImg('don_nhanh', 30)),
       check('Quái tinh anh', c.champ, (v) => { c.champ = v; }, 'Mạnh hơn nhiều, rơi đồ quý, dễ thua'),
       check(`Phó tướng: ${roster.elite.name}`, c.elite, (v) => { c.elite = v; }, `Cấp ${roster.elite.level} · giữ cổng trại`, face(roster.elite)),
       isConquered(S, i)
@@ -593,13 +683,10 @@ function farmScreen(i) {
 // ---------- Trận đấu & kết quả ----------
 function fight(enemy, ctx, back) {
   const t = totalStats(S);
-  let leave = null;
-  setBack(() => leave && leave());
   startBattle(app, {
     S, playerSpec: playerSpec(S), enemy, rng,
     ctx: { ...ctx, coinMult: t.coinMult, xpMult: t.xpMult },
     mode: battleMode(enemy, ctx),
-    setLeave: (fn) => { leave = fn; },
     onAuto: ctx.onAuto,
     onEnd: (battle) => showResult(battle, enemy, ctx, back),
   });
@@ -609,19 +696,40 @@ function fight(enemy, ctx, back) {
 function rewardLines(r, ctx, tag = 'li') {
   const icon = (name) => iconImg(name, tag === 'li' ? 18 : 24);
   const lines = [];
-  if (r.coins) lines.push(h(tag, {}, icon('coin'), ` +${fmt(r.coins)} tiền${ctx.kind === 'arena' && r.win ? ` (gồm ${fmt(ctx.stake * 2)} tiền cược)` : ''}`));
+  if (r.coins) lines.push(h(tag, {}, icon('coin'), ` +${fmt(r.coins)} tiền${ctx.kind === 'arena' && r.win ? ` (cược ${fmt(ctx.stake)}, lãi ${fmt(ctx.prize)})` : ''}`));
   if (r.xp) lines.push(h(tag, {}, icon('ngoc'), ` +${fmt(r.xp)} kinh nghiệm`));
   if (r.stones) lines.push(h(tag, { class: 'gold' }, icon(`da${r.stones.grade}`), ` +${r.stones.n} đá cấp ${r.stones.grade}`));
   for (const m of r.mats || []) lines.push(h(tag, { class: 'loot' }, icon(`mat_${m.k}`), ` +${m.n} ${matName(m.k, m.grade)}`));
+  if (r.tinh) lines.push(h(tag, { class: 'loot qn r3' }, icon('ma_tinh'), ` +${r.tinh} ${MA_TINH}`));
   if (r.gear) lines.push(h(tag, { class: `loot qn r${r.gear.q}` }, icon(itemIcon(r.gear.id, r.gear.set)), ` +1 ${gname(r.gear)} (${RARITY[r.gear.q].name})`));
   if (ctx.kind === 'arena' && !r.win) lines.push(h(tag, {}, `Mất ${fmt(ctx.stake)} tiền cược`));
   if (r.levelUps) lines.push(h(tag, { class: 'gold big' }, icon('star'), ` Lên cấp ${S.level}!`));
   for (const id of r.newSkills) lines.push(h(tag, { class: 'gold' }, icon('phu'), ` Học được tuyệt chiêu: ${SKILLS[id].name}`));
+  if (r.levelUps && TALENT_LEVELS.some((lv) => S.level >= lv && S.level - r.levelUps < lv)) lines.push(h(tag, { class: 'gold' }, icon('nhanh_chieu'), ' Chọn được nhánh kỹ năng mới!'));
+  if (r.petUp) lines.push(h(tag, { class: 'gold' }, icon('tim_thu'), ` ${PETS[S.pet.on].name} thân mật cấp ${r.petUp}`));
   if (r.newTitle) lines.push(h(tag, { class: 'gold' }, icon('flag'), ` Danh hiệu mới: ${r.newTitle}`));
   if (r.gateOpened) lines.push(h(tag, { class: 'gold' }, icon('swords'), ' Cổng trại đã mở!'));
   if (r.floor) lines.unshift(h(tag, { class: 'gold big' }, icon('thap'), ` Vượt tầng ${r.floor}!`));
   if (r.rankTo) lines.unshift(h(tag, { class: 'gold big' }, icon('kim_bai'), ` Lên hạng ${r.rankTo}!${r.ladderCoins ? ` (thưởng ${fmt(r.ladderCoins)} tiền)` : ''}`));
   return lines;
+}
+
+// Lời khuyên khi thua: việc nào làm được ngay thì nhắc việc đó
+function loseTip(enemy) {
+  const m = moveOf(enemy);
+  if (m) return `Chiêu ${m.name}: ${m.tip}`;
+  if (talentsOpen(S)) return 'Bạn còn nhánh kỹ năng chưa chọn, vào Nhân vật › Kỹ năng.';
+  if (pointsLeft(S)) return 'Bạn còn điểm tiềm năng chưa cộng, vào Nhân vật › Chỉ số.';
+  const pet = PET_IDS.find((id) => petUnlocked(S, id) && elementMult(PETS[id].el, enemy.element) > 1);
+  if (pet && S.pet.on !== pet) return `Thử mang ${PETS[pet].name}: hệ ${ELEMENTS[PETS[pet].el].name} khắc hệ ${ELEMENTS[enemy.element].name}.`;
+  return 'Hãy luyện thêm cấp, chế đồ tốt hơn hoặc cường hoá ở Lò rèn.';
+}
+function petMet(id) {
+  modal({
+    title: 'Linh thú theo bạn!',
+    body: h('div', { class: 'idle-box' }, h('img', { src: `img/linh/${id}.webp`, class: 'pet-big', alt: '' }), h('b', { class: 'gold' }, PETS[id].name), h('p', {}, PETS[id].desc)),
+    buttons: [{ label: 'Để sau', value: false }, { label: 'Mang theo', kind: 'primary', value: true }],
+  }).then((v) => { if (!v) return; setPet(S, id); persist(); haptic('success'); toast(`${PETS[id].name} đi cùng bạn`); });
 }
 
 async function showResult(battle, enemy, ctx, back) {
@@ -631,16 +739,23 @@ async function showResult(battle, enemy, ctx, back) {
     // Thắng quái trên map (kể cả chủ tướng): không hiện bảng, quay lại map ngay, phần thưởng bay lên một thoáng rồi tan.
     // Chỉ lúc dẹp yên vùng cuối (hết game) mới hiện lời kết.
     const lines = rewardLines(r, ctx, 'div');
-    if (r.conquered) lines.unshift(h('div', { class: 'gold big' }, iconImg('flag', 24), ` Dẹp yên ${TERRITORIES[ctx.tIndex].place}!`));
-    if (r.conquered && ctx.tIndex === TERRITORIES.length - 1) {
-      await modal({
-        title: 'Non sông thu về một mối',
-        body: '<p class="story">Độc Cô Ma Quân gục ngã, Thiên Ma Điện sụp đổ giữa trời tuyết. Các môn phái kéo nhau về Thanh Khê Thôn bái tạ vị thiếu hiệp năm nào.</p><p>Bạn được tôn làm Võ lâm minh chủ. Cảm ơn bạn đã chơi!</p>',
+    if (r.conquered) lines.unshift(h('div', { class: 'gold big' }, iconImg('flag', 24), ` Dẹp yên ${ZONES[ctx.tIndex].place}!`));
+    const met = r.conquered && !isHard(ctx.tIndex) && PET_IDS.find((id) => PETS[id].need === conqueredCount(S)); // vừa đủ số vùng để nhận một linh thú
+    const end = r.conquered && (ctx.tIndex === HARD_FROM - 1 || ctx.tIndex === ZONES.length - 1);
+    if (end) {
+      await modal(ctx.tIndex === HARD_FROM - 1 ? {
+        title: 'Thiên hạ thái bình',
+        body: '<p class="story">Độc Cô Ma Quân gục ngã, Thiên Ma Điện sụp đổ giữa trời tuyết. Các môn phái kéo nhau về Thanh Khê Thôn bái tạ vị thiếu hiệp năm nào.</p><p>Bạn được tôn làm Võ lâm minh chủ. Nhưng oán khí của ma giáo chưa tan: <b>Ác mộng</b> đã mở trên bản đồ giang hồ, quái mạnh hơn hẳn và rơi Ma Tinh để chế đồ cấp 110, 120.</p>',
+        buttons: [{ label: 'Tiếp tục', kind: 'primary', value: true }],
+      } : {
+        title: 'Ác mộng tan biến',
+        body: '<p class="story">Bóng ma cuối cùng của Độc Cô Ma Quân tan vào gió tuyết. Trời Tuyết Sơn hửng sáng, giang hồ từ nay ngủ yên.</p><p>Bạn đã đi hết mọi vùng đất. Vẫn còn Thông Thiên Tháp không có tầng cuối chờ bạn.</p>',
         buttons: [{ label: 'Tiếp tục', kind: 'primary', value: true }],
       });
       session = null;
       hub();
     } else back(r, battle);
+    if (met) petMet(met);
     floatUp(lines);
     return;
   }
@@ -648,7 +763,7 @@ async function showResult(battle, enemy, ctx, back) {
   const lines = rewardLines(r, ctx);
   const body = h('div', {},
     h('div', { class: `result-hero ${r.win ? 'win' : ''}` }, createActor(heroLook(), CLASSES[S.classId].element, { size: 156, state: r.win ? 'cheer' : 'down', enh: weaponPlus(), aura: armorGlow() }).el),
-    h('p', {}, r.win ? `Bạn đã đánh bại ${enemy.name}.` : battle.surrendered ? 'Bạn đã rút lui khỏi trận.' : `${enemy.name} quá mạnh. Hãy luyện thêm, mua trang bị hoặc dùng hệ khắc chế.`),
+    h('p', {}, r.win ? `Bạn đã đánh bại ${enemy.name}.` : battle.surrendered ? 'Bạn đã rút lui khỏi trận.' : `${enemy.name} quá mạnh. ${loseTip(enemy)}`),
     h('ul', { class: 'rewards' }, lines));
   const buttons = r.win
     ? [{ label: 'Tiếp tục', kind: 'primary', value: 'back' }]
@@ -662,26 +777,28 @@ async function showResult(battle, enemy, ctx, back) {
 }
 
 // ---------- Lôi đài ----------
-// Ba hiệp khách đấu cược quay từ S.arena.seed nên vào lại game vẫn gặp đúng ba người đó.
-// Cấp theo cấp nhân vật (tối đa 100, nội dung dừng ở 100); bậc tiền, kinh nghiệm mỗi ô như bảng xếp hạng (foeTier).
+// Ba hiệp khách đấu cược quay từ S.arena.seed nên vào lại game vẫn gặp đúng ba người đó. Sức của họ chỉnh theo Lực chiến
+// của ta (ARENA_FOES: dễ, vừa, khó), ăn ít hay nhiều theo sức. Bậc tiền, kinh nghiệm mỗi ô như bảng xếp hạng (foeTier).
 // Đổi đối thủ: miễn phí một lần sau mỗi trận đấu cược (S.arena.free).
 function arenaFoes() {
   const r = makeRng(S.arena.seed || 1);
   const names = [...ARENA_NAMES].sort(() => r() - 0.5);
+  const power = heroPower(S);
   return [-1, 0, 2].map((off, i) => {
     const level = Math.max(1, Math.min(MAX_LEVEL, S.level + off));
     const element = pick(r, ['hoa', 'thuy', 'loi']);
     const look = { kind: pick(r, ARENA_KINDS), look: Math.floor(r() * 8) };
-    return makeEnemy({ name: names[i], level, element, tier: foeTier(level), look });
+    return arenaFoe({ name: names[i], level, element, tier: foeTier(level), look }, power, i);
   });
 }
 const newArenaSeed = () => { S.arena.seed = 1 + Math.floor(rng() * 1e9); };
 function arena(drill = false) { // drill: quay lại ngay phần sân tập ở cuối trang
   const stakes = arenaStakes(Math.min(MAX_LEVEL, S.level));
-  const cards = arenaFoes().map((e) => h('div', { class: 'stage arena-card' },
+  const prizeOf = (st, i) => Math.max(1, Math.round((st * ARENA_FOES[i].pay) / 10) * 10);
+  const cards = arenaFoes().map((e, i) => h('div', { class: 'stage arena-card' },
     h('div', { class: `stage-sprite e-${e.element}` }, portrait(e.look, e.element, 76, { facing: -1, crop: 'bust' })),
     h('div', { class: 'stage-info' },
-      h('b', {}, `Hiệp khách ${e.name}`),
+      h('b', {}, `Hiệp khách ${e.name}`, h('span', { class: `ar-tag a${i}` }, ARENA_FOES[i].name)),
       h('div', { class: 'small' }, `Cấp ${e.level} · `, elemTag(e.element)),
       powerLine(foePower(e)),
       h('div', { class: 'stakes' }, stakes.map((st) => h('button', {
@@ -690,9 +807,9 @@ function arena(drill = false) { // drill: quay lại ngay phần sân tập ở 
           if (!placeArenaStake(S, st)) return toast('Không đủ tiền cược');
           newArenaSeed(); S.arena.free = true; // vào trận là có bộ đối thủ mới và lại được đổi miễn phí một lần
           persist();
-          fight(e, { kind: 'arena', stake: st, title: `Lôi đài · cược ${fmt(st)} tiền`, theme: 'thanh', mood: 'dawn' }, () => arena());
+          fight(e, { kind: 'arena', stake: st, prize: prizeOf(st, i), title: `Lôi đài · cược ${fmt(st)} tiền`, theme: 'thanh', mood: 'dawn' }, () => arena());
         },
-      }, iconImg('coin', 12), ` ${fmt(st)}`))))));
+      }, h('span', {}, iconImg('coin', 12), ` ${fmt(st)}`), h('small', {}, `lãi ${fmt(prizeOf(st, i))}`)))))));
   const reroll = h('button', {
     class: 'btn arena-reroll', disabled: !S.arena.free,
     onclick: () => { if (!S.arena.free) return; newArenaSeed(); S.arena.free = false; persist(); haptic('select'); arena(); },
@@ -700,7 +817,7 @@ function arena(drill = false) { // drill: quay lại ngay phần sân tập ở 
   screen('Lôi đài', hub,
     ladderPanel(),
     h('h3', {}, 'Đấu cược'),
-    h('p', { class: 'muted small' }, 'Thách đấu hiệp khách giang hồ. Thắng nhận lại gấp đôi tiền cược cùng kinh nghiệm, thua mất tiền cược. Mức cược tăng theo cấp của bạn.'),
+    h('p', { class: 'muted small' }, 'Thách đấu hiệp khách giang hồ. Thắng lấy lại tiền cược cộng tiền lãi ghi trên nút và kinh nghiệm, thua mất tiền cược. Đối thủ càng khó tiền lãi càng cao.'),
     h('div', { class: 'notice' }, `Thành tích: ${S.arena.wins} thắng · ${S.arena.losses} thua`),
     h('div', { class: 'stages' }, cards),
     reroll,
@@ -926,13 +1043,10 @@ function practice(f) {
   const el = CLASSES[me.classId].element;
   const meLook = { kind: `hero_${me.classId}`, look: me.look };
   const enemy = makeEnemy({ name: f.name, level: Math.max(2, Math.min(MAX_LEVEL, S.level)), element: f.element, rank: f.rank || 'normal', look: f.look });
-  let leave = null;
-  setBack(() => leave && leave());
   startBattle(app, {
     S: me, playerSpec: { ...playerSpec(me), skills: CLASSES[me.classId].skills, energy: MAX_ENERGY }, enemy, rng,
     ctx: { kind: 'practice', title: `Sân tập · ${f.name}`, theme: f.look.beast || f.look.mon ? 'truc' : 'thanh', mood: f.rank === 'boss' ? 'dusk' : 'day' },
     mode: battleMode(enemy, { kind: 'practice' }),
-    setLeave: (fn) => { leave = fn; },
     onEnd: async (battle) => {
       const win = battle.winner === 'p';
       const v = await modal({
@@ -1060,6 +1174,7 @@ function pickEnh(u) { enhSel = u; enhPick = null; enhCharmPick = 'auto'; }
 // Nơi rơi đá cấp g: các vùng giang hồ và các tầng tháp
 function stoneWhere(g) {
   const zones = TERRITORIES.filter((_, i) => stoneGrade(i) === g).map((t) => t.place);
+  if (g === MAX_STONE && isTerritoryUnlocked(S, HARD_FROM)) zones.push('Ác mộng');
   const f0 = 10 * (g - 1) + 1;
   return `${zones.join(', ')} · Tháp tầng ${g < MAX_STONE ? `${f0}–${f0 + 9}` : `${f0} trở lên`}`;
 }
@@ -1071,10 +1186,10 @@ function stoneUseText(plan) {
 }
 const charmShort = (id) => CHARMS[id].name.replace(/^Bùa (bảo hộ|chuyển cấp) /, '');
 function enhanceScreen(fx = null) {
-  const tabs = [['craft', 'Chế tạo'], ['up', 'Cường hoá'], ['stone', 'Túi đá'], ['move', 'Chuyển cấp']];
-  const body = enhTab === 'craft' ? craftTab() : enhTab === 'stone' ? stoneBag() : enhTab === 'move' ? moveTab() : enhanceTab();
+  const tabs = [['craft', 'Chế tạo'], ['up', 'Cường hoá'], ['reroll', 'Tẩy luyện'], ['stone', 'Túi đá'], ['move', 'Chuyển cấp']];
+  const body = enhTab === 'craft' ? craftTab() : enhTab === 'stone' ? stoneBag() : enhTab === 'move' ? moveTab() : enhTab === 'reroll' ? rerollTab() : enhanceTab();
   screen('Lò rèn', hub,
-    h('div', { class: 'tabs' }, tabs.map(([k, label]) => h('button', { class: `tab ${k === enhTab ? 'on' : ''}`, onclick: () => { enhTab = k; enhanceScreen(); } }, label))),
+    h('div', { class: 'tabs forge-tabs' }, tabs.map(([k, label]) => h('button', { class: `tab ${k === enhTab ? 'on' : ''}`, onclick: () => { enhTab = k; enhanceScreen(); } }, label))),
     body);
   if (fx) playEnhFx(fx);
 }
@@ -1212,12 +1327,70 @@ function playEnhFx(r) {
   setTimeout(() => fx.remove(), 1700);
 }
 
+// ---------- Tẩy luyện ----------
+// Quay lại các dòng phụ của một món. Trả giá trước, xem dòng mới rồi mới chọn lấy hay giữ dòng cũ.
+let rrSel = null;
+let rrLocks = new Set(); // vị trí các dòng giữ nguyên
+let rrNew = null;        // { u, lines }: dòng vừa quay ra, chờ chọn
+function rerollTab() {
+  const owned = gearList().filter((g) => g.st.length > 1);
+  if (!owned.length) return h('p', { class: 'muted' }, 'Tẩy luyện quay lại các dòng phụ của trang bị. Bạn chưa có món nào có dòng phụ (đồ từ cấp 30 trở lên).');
+  if (!owned.some((g) => g.u === rrSel)) { rrSel = (owned.find((g) => findGear(S, g.u).slot) || owned[0]).u; rrLocks = new Set(); }
+  if (rrNew && rrNew.u !== rrSel) rrNew = null;
+  const g = findGear(S, rrSel).it;
+  const c = rerollCheck(S, rrSel, [...rrLocks]);
+  const lineTxt = (gear, i) => { const l = gearLines(gear, S.classId, 0)[i]; return { name: STAT_NAMES[l.key], v: `+${statVal(l.key, l.v)}`, max: l.v >= l.hi, dead: l.key in ATTRS && !CLASSES[S.classId].per[l.key] }; };
+  const cell = (x) => [h('span', {}, x.name), h('b', { class: x.max ? 'gold' : '' }, x.v)];
+  const fresh = rrNew ? { ...g, st: rrNew.lines } : null;
+  const rows = g.st.map((_, i) => {
+    const a = lineTxt(g, i);
+    const b = fresh ? lineTxt(fresh, i) : null;
+    const on = rrLocks.has(i);
+    return h('div', { class: `rr-row ${i ? '' : 'main'} ${on ? 'locked' : ''}` },
+      i ? h('button', { class: `rr-lock ${on ? 'on' : ''}`, 'aria-label': on ? 'Bỏ khoá dòng này' : 'Khoá dòng này', disabled: !!fresh, onclick: () => {
+        if (on) rrLocks.delete(i); else rrLocks.add(i);
+        haptic('select'); enhanceScreen();
+      } }, on ? '🔒' : '🔓') : h('span', { class: 'rr-lock' }, '★'),
+      h('div', { class: `rr-cell ${a.dead ? 'dead' : ''}` }, cell(a)),
+      b ? h('div', { class: `rr-cell new ${b.dead ? 'dead' : ''} ${i && !on ? '' : 'same'}` }, cell(b)) : null);
+  });
+  const p0 = powerWithLines(S, rrSel, g.st);
+  const p1 = fresh ? powerWithLines(S, rrSel, fresh.st) : p0;
+  const need = (ico, have, n) => h('span', { class: `need ${have >= n ? '' : 'short'}` }, iconImg(ico, 18), ` ${fmt(have)}/${fmt(n)}`);
+  const cost = h('div', { class: 'rr-cost' }, need('coin', S.coins, c.coins), need(`da${c.grade}`, c.have, c.stones), c.tinh ? need('ma_tinh', c.haveTinh, c.tinh) : null);
+  const roll = () => {
+    const r = reroll(S, rrSel, [...rrLocks], rng);
+    if (!r.ok) return toast(r.reason);
+    rrNew = { u: rrSel, lines: r.lines };
+    persist(); haptic('medium'); enhanceScreen();
+  };
+  const take = () => { rerollTake(S, rrSel, rrNew.lines); rrNew = null; persist(); haptic('success'); toast('Đã lấy dòng mới'); enhanceScreen(); };
+  return h('div', {},
+    h('p', { class: 'muted small' }, 'Quay lại các dòng phụ. Khoá dòng nào thì giữ dòng đó, khoá càng nhiều càng đắt. Dòng chính không đổi.'),
+    pickStrip(owned, rrSel, (u) => { rrSel = u; rrLocks = new Set(); rrNew = null; }),
+    h('div', { class: 'enh-panel' },
+      h('div', { class: 'enh-head' }, h('div', { class: 'enh-big' }, gIco(g, 66)),
+        h('div', { class: 'shop-info' }, h('b', { class: `qn r${g.q || 0}` }, gname(g), ' ', plusTag(g.plus)),
+          h('small', { class: 'muted' }, `${SLOT_NAMES[ITEMS[g.id].slot]} · cấp ${ITEMS[g.id].level}${findGear(S, rrSel).slot ? ' · đang mặc' : ''}`))),
+      fresh ? h('div', { class: 'rr-row head' }, h('span'), h('small', {}, 'Dòng đang có'), h('small', {}, 'Dòng mới')) : null,
+      rows,
+      fresh ? h('div', { class: `gi-power ${p1 > p0 ? 'up' : p1 < p0 ? 'down' : ''}` }, iconImg('luc_chien', 16), ` Lực chiến khi mặc ${fmt(p0)} → `, h('b', {}, fmt(p1))) : null,
+      cost,
+      c.ok ? null : h('small', { class: 'warn center' }, c.reason),
+      fresh
+        ? h('div', { class: 'rr-btns' },
+          h('button', { class: `btn big ${p1 > p0 ? '' : 'primary'}`, onclick: () => { rrNew = null; haptic('select'); enhanceScreen(); } }, 'Giữ dòng cũ'),
+          h('button', { class: `btn big ${p1 > p0 ? 'primary' : ''}`, onclick: take }, 'Lấy dòng mới'))
+        : null,
+      h('button', { class: `btn big ${fresh ? '' : 'primary'} enh-go`, disabled: !c.ok, onclick: roll }, iconImg('tay_luyen', 22), fresh ? ' Bỏ dòng mới, tẩy lại' : ' Tẩy luyện')));
+}
+
 // ---------- Chế tạo ----------
 // Chọn ô đồ, chọn bậc; mỗi ô một công thức hai nguyên liệu. Phẩm ngẫu nhiên, Sử thi và Thần có thể thuộc bộ.
 const pctTxt = (x) => `${+x.toFixed(1)}%`;
 function craftTab() {
   const wearT = GEAR_LEVELS.filter((L) => L <= S.level).length - 1;
-  const maxT = Math.min(GEAR_LEVELS.length - 1, Math.max(1, wearT + 1));
+  const maxT = Math.min(isTerritoryUnlocked(S, HARD_FROM) || S.tinh ? GEAR_LEVELS.length - 1 : TOP_TIER, Math.max(1, wearT + 1)); // hai bậc cuối chỉ hiện khi đã tới Ác mộng
   const strip = h('div', { class: 'slot-strip' }, SLOTS.map((k) => h('button', {
     class: `slot-pick ${k === craftSlot ? 'on' : ''}`, onclick: () => { craftSlot = k; haptic('select'); enhanceScreen(); },
   }, iconImg(itemIcon(`${k}_1`), 26), h('small', {}, SLOT_NAMES[k]))));
@@ -1233,7 +1406,7 @@ function craftTab() {
       h('div', { class: 'shop-info' },
         h('b', {}, `${SLOT_NAMES[craftSlot]} cấp ${it.level}`, S.level < it.level ? h('small', { class: 'warn' }, ` · cần cấp ${it.level} mới mặc`) : null),
         rangeLine(id),
-        h('small', { class: 'needs' }, need(a, 0), need(b, 1), h('span', { class: `need ${S.coins >= c.coins ? '' : 'short'}` }, iconImg('coin', 14), ` ${fmt(c.coins)}`))),
+        h('small', { class: 'needs' }, need(a, 0), need(b, 1), c.tinh ? h('span', { class: `need ${c.haveTinh >= c.tinh ? '' : 'short'}` }, iconImg('ma_tinh', 16), ` ${c.haveTinh}/${c.tinh}`) : null, h('span', { class: `need ${S.coins >= c.coins ? '' : 'short'}` }, iconImg('coin', 14), ` ${fmt(c.coins)}`))),
       h('div', { class: 'shop-actions' }, h('button', { class: 'btn primary', disabled: !c.ok, onclick: () => doCraft(craftSlot, t) }, 'Chế tạo'))));
   }
   const odds = RARITY.map((r, q) => h('span', { class: `rtag r${q}` }, `${r.name} ${CRAFT_ODDS[q]}%`));
@@ -1242,7 +1415,7 @@ function craftTab() {
     h('small', { class: 'muted craft-note' }, `Đồ Sử thi có ${pctTxt(SET_ODDS[2] * 100)}, đồ Thần có ${pctTxt(SET_ODDS[3] * 100)} cơ hội thuộc một bộ trang bị. Bộ chỉ có khi chế tạo, quái không rơi.`,
       ' ', h('button', { class: 'btn tiny ghost', onclick: setsModal }, 'Xem các bộ')),
     strip,
-    h('p', { class: 'muted small' }, `Công thức ${SLOT_NAMES[craftSlot]}: ${MATS[a]} + ${MATS[b]}. Đồ cấp 10 dùng nguyên liệu cấp 1, cấp 20 dùng cấp 2… Nguyên liệu rơi khi đánh quái ở Giang hồ.`),
+    h('p', { class: 'muted small' }, `Công thức ${SLOT_NAMES[craftSlot]}: ${MATS[a]} + ${MATS[b]}. Đồ cấp 10 dùng nguyên liệu cấp 1, cấp 20 dùng cấp 2… Nguyên liệu rơi khi đánh quái ở Giang hồ.${maxT > TOP_TIER ? ` Đồ cấp 110, 120 cần thêm ${MA_TINH}, chỉ rơi ở Ác mộng.` : ''}`),
     h('div', { class: 'shop-list' }, rows));
 }
 function setsModal() {
@@ -1270,8 +1443,7 @@ async function doCraft(slot, t) {
   haptic(g.q >= 2 ? 'success' : 'medium');
   enhanceScreen();
   const it = ITEMS[g.id];
-  const cur = S.equip[it.slot];
-  const better = !cur || (S.level >= it.level && powerOf(g) > powerOf(cur));
+  const better = S.level >= it.level && powerIfEquipped(S, g.u) > heroPower(S); // mặc vào thì Lực chiến tăng
   const body = h('div', { class: `craft-reveal r${g.q}` },
     h('div', { class: 'cr-burst' }), ...Array.from({ length: 12 }, (_, i) => h('i', { style: `--a:${i * 30}deg` })),
     h('div', { class: 'cr-ico' }, gIco(g, 64)),
@@ -1284,19 +1456,6 @@ async function doCraft(slot, t) {
   const v = await modal({ title: g.q >= 2 ? (g.set ? 'Ra đồ bộ!' : 'Đồ quý!') : 'Chế tạo xong', body, buttons, dismissable: true });
   if (v === 'on') { const e = equipItem(S, g.u); if (!e.ok) return toast(e.reason); persist(); toast(`Đã mặc ${gname(g)}`); enhanceScreen(); }
 }
-// Ước lượng sức mạnh một món để gợi ý mặc; thuộc tính quy đổi theo hệ người mặc
-const POWER_W = { atk: 3, def: 2.5, hp: 0.35, crit: 300, acc: 0.3, eva: 0.3 };
-function powerOf(g) {
-  const st = gstats(g);
-  const per = CLASSES[S.classId].per;
-  let p = 0;
-  for (const [k, v] of Object.entries(st)) {
-    if (k in ATTRS) for (const [s2, m] of Object.entries(per[k] || {})) p += v * m * (POWER_W[s2] || 0);
-    else p += v * (POWER_W[k] || 0);
-  }
-  return p;
-}
-
 function stoneBag() {
   const rows = [];
   for (let g = 1; g <= MAX_STONE; g++) {
@@ -1406,12 +1565,13 @@ function character(keep = false) {
     bar('xp', 'star', xpp.max ? 'Cấp tối đa' : S.level >= MAX_LEVEL ? `${fmt(S.xp)}/${fmt(xpp.need)}` : `${xpPct.toFixed(1)}%`, xpPct),
     h('div', { class: 'cv-money' }, iconImg('coin', 16), h('b', {}, fmt(S.coins)), iconImg('da1', 16), h('b', {}, fmt(totalStones(S)))));
   const pts = pointsLeft(S);
-  const tabs = [['bag', 'Trang bị'], ['stats', 'Chỉ số'], ['skill', 'Kỹ năng']];
-  const body = charTab === 'stats' ? statsPanel() : charTab === 'skill' ? skillPanel() : bagPanel();
+  const dots = { stats: pts, skill: talentsOpen(S), pet: !S.pet.on && PET_IDS.some((id) => petUnlocked(S, id)) ? 1 : 0 };
+  const tabs = [['bag', 'Trang bị'], ['stats', 'Chỉ số'], ['skill', 'Kỹ năng'], ['pet', 'Linh thú']];
+  const body = charTab === 'stats' ? statsPanel() : charTab === 'skill' ? skillPanel() : charTab === 'pet' ? petPanel() : bagPanel();
   const right = h('div', { class: 'cv-panel cv-side' },
     h('div', { class: 'tabs' }, tabs.map(([k, label]) => h('button', {
       class: `tab ${k === charTab ? 'on' : ''}`, onclick: () => { charTab = k; haptic('select'); character(true); },
-    }, label, k === 'stats' && pts ? h('span', { class: 'tab-badge' }, String(pts)) : null))),
+    }, label, dots[k] ? h('span', { class: 'tab-badge' }, String(dots[k])) : null))),
     body);
   screen('Nhân vật', hub, h('div', { class: 'cv' }, left, right));
   app.classList.add('wide');
@@ -1423,6 +1583,7 @@ function bagEntries() {
   const out = S.gear.map((g) => ({ kind: 'gear', g }));
   for (const id of ['thuoc', 'ruou']) if (S.consumables[id] > 0) out.push({ kind: 'use', id, n: S.consumables[id] });
   for (const [id, n] of Object.entries(S.items)) if (n > 0) out.push({ kind: 'misc', id, n });
+  if (S.tinh > 0) out.push({ kind: 'tinh', n: S.tinh });
   for (let gr = MAT_GRADES; gr >= 1; gr--) for (const k of MAT_KEYS) if (S.mats[k][gr] > 0) out.push({ kind: 'mat', k, grade: gr, n: S.mats[k][gr] });
   for (let gr = 1; gr <= MAX_STONE; gr++) if (S.stones[gr] > 0) out.push({ kind: 'stone', grade: gr, n: S.stones[gr] });
   for (const [id, n] of Object.entries(S.charms)) if (n > 0) out.push({ kind: 'charm', id, n });
@@ -1431,7 +1592,7 @@ function bagEntries() {
 // Lọc túi: Tất cả / Trang bị / Nguyên liệu / Đá & Bùa
 let bagFilter = 'all';
 const BAG_FILTERS = [['all', 'Tất cả'], ['gear', 'Trang bị'], ['mat', 'Nguyên liệu'], ['stone', 'Đá & Bùa']];
-const bagShow = (e) => bagFilter === 'all' || (bagFilter === 'gear' ? e.kind === 'gear' : bagFilter === 'mat' ? e.kind === 'mat' : e.kind === 'stone' || e.kind === 'charm');
+const bagShow = (e) => bagFilter === 'all' || (bagFilter === 'gear' ? e.kind === 'gear' : bagFilter === 'mat' ? e.kind === 'mat' || e.kind === 'tinh' : e.kind === 'stone' || e.kind === 'charm');
 function bagPanel() {
   const p0 = heroPower(S);
   const cells = bagEntries().filter(bagShow).map((e) => {
@@ -1449,6 +1610,7 @@ function bagPanel() {
         matIco(e.k, 34), h('span', { class: 'cell-grade' }, `C${e.grade}`), h('span', { class: 'cell-n' }, fmt(e.n)));
     }
     const ico = e.kind === 'stone' ? h('div', { class: 'item-ico' }, iconImg(`da${e.grade}`, 34))
+      : e.kind === 'tinh' ? h('div', { class: 'item-ico mat' }, iconImg('ma_tinh', 34))
       : e.kind === 'charm' ? h('div', { class: 'item-ico charm' }, iconImg(e.id, 34)) : itemIco(e.id, 0, 34);
     return h('button', { class: 'bag-cell', onclick: () => { haptic('select'); stackInfo(e); } }, ico, h('span', { class: 'cell-n' }, fmt(e.n)));
   });
@@ -1548,6 +1710,7 @@ async function gearInfo(u) {
   if (f.slot) buttons.push({ label: 'Tháo', value: 'off' });
   else if (can) buttons.push({ label: 'Mặc', kind: 'primary', value: 'on' });
   buttons.push({ label: 'Cường hoá', value: 'enh' });
+  if (g.st.length > 1) buttons.push({ label: 'Tẩy luyện', value: 'reroll' });
   if (!f.slot) buttons.push({ label: `Bán ${fmt(sellPrice(g))}${lostTxt}`, kind: 'act-sell', value: 'sell' });
   if (!f.slot && dg) buttons.push({ label: `Phân rã${lostTxt}`, kind: 'act-dis', value: 'dis' });
   const wait = modal({ body, buttons, dismissable: true });
@@ -1561,11 +1724,14 @@ async function gearInfo(u) {
     persist(); haptic('success'); character(true);
   } else if (v === 'enh') {
     pickEnh(u); enhTab = 'up'; enhanceScreen();
+  } else if (v === 'reroll') {
+    if (rrSel !== u) { rrSel = u; rrLocks = new Set(); rrNew = null; }
+    enhTab = 'reroll'; enhanceScreen();
   } else if (v === 'sell' || v === 'dis') {
     const r = removeGear(S, [u], v);
     if (!r.ok) return toast(r.reason);
     persist(); haptic('success'); character(true);
-    const what = v === 'sell' ? `Đã bán ${gname(g)} (+${fmt(r.coins)} bạc)` : `Phân rã ${gname(g)}: +${r.mats.map((m) => `${m.n} ${matName(m.k, m.grade)}`).join(', ')}`;
+    const what = v === 'sell' ? `Đã bán ${gname(g)} (+${fmt(r.coins)} bạc)` : `Phân rã ${gname(g)}: +${[...r.mats.map((m) => `${m.n} ${matName(m.k, m.grade)}`), ...(r.tinh ? [`${r.tinh} ${MA_TINH}`] : [])].join(', ')}`;
     undoToast(what, () => undoRemove(S, r.undo), () => character(true));
   }
 }
@@ -1578,7 +1744,11 @@ async function stackInfo(e) {
   if (e.kind === 'mat') {
     title = matName(e.k, e.grade); ico = matIco(e.k, 46);
     const uses = SLOTS.filter((sl) => RECIPES[sl].includes(e.k)).map((sl) => SLOT_NAMES[sl]).join(', ');
-    desc = `Dùng chế tạo đồ cấp ${GEAR_LEVELS[e.grade]}: ${uses}. Rơi khi đánh quái ở Giang hồ.`;
+    desc = `Dùng chế tạo đồ cấp ${GEAR_LEVELS[e.grade]}${e.grade === MAT_GRADES ? ' trở lên' : ''}: ${uses}. Rơi khi đánh quái ở Giang hồ.`;
+    buttons.unshift({ label: 'Chế tạo', kind: 'primary', value: 'craft' });
+  } else if (e.kind === 'tinh') {
+    title = MA_TINH; ico = h('div', { class: 'item-ico mat' }, iconImg('ma_tinh', 46));
+    desc = 'Oán khí ma giáo kết thành tinh thể, chỉ rơi ở Ác mộng. Dùng chế tạo đồ cấp 110, 120 và tẩy luyện chúng.';
     buttons.unshift({ label: 'Chế tạo', kind: 'primary', value: 'craft' });
   } else if (e.kind === 'stone') {
     title = `Đá ${e.grade}`; ico = h('div', { class: 'item-ico' }, iconImg(`da${e.grade}`, 46));
@@ -1597,7 +1767,7 @@ async function stackInfo(e) {
     buttons, dismissable: true,
   });
   if (v === 'stone') { enhTab = 'stone'; enhanceScreen(); }
-  if (v === 'craft') { enhTab = 'craft'; craftSlot = SLOTS.find((sl) => RECIPES[sl].includes(e.k)) || craftSlot; enhanceScreen(); }
+  if (v === 'craft') { enhTab = 'craft'; craftSlot = SLOTS.find((sl) => e.k && RECIPES[sl].includes(e.k)) || craftSlot; enhanceScreen(); }
   if (v === 'reset') doReset();
 }
 async function doReset() {
@@ -1683,17 +1853,74 @@ function setsSummary() {
     h('div', { class: 'pt-head' }, h('b', {}, 'BỘ TRANG BỊ'), h('button', { class: 'btn tiny ghost', onclick: setsModal }, 'Các bộ')),
     keys.length ? keys.map((k) => setBlock(k, cnt[k])) : h('small', { class: 'muted' }, 'Chưa mặc món đồ bộ nào. Đồ bộ có ở đồ chế tạo phẩm Sử thi và Thần.'));
 }
+// Một mốc nhánh kỹ năng: hai thẻ, chạm để chọn
+function talentRow(lv) {
+  const cur = talentAt(S, lv);
+  const open = S.level >= lv;
+  const choose = async (k) => {
+    if (!open) return toast(`Mở ở cấp ${lv}`);
+    if (k === cur) return;
+    const t = TALENTS[S.classId][lv][k];
+    if (cur) {
+      const ok = await modal({ title: `Đổi sang ${t.name}?`, body: h('p', {}, `${t.desc} Tốn ${fmt(talentCost(S))} bạc.`), buttons: [{ label: 'Thôi', value: false }, { label: 'Đổi', kind: 'primary', value: true }] });
+      if (!ok) return;
+    }
+    const r = pickTalent(S, lv, k);
+    if (!r.ok) return toast(r.reason);
+    persist(); haptic('success'); toast(`Đã chọn ${t.name}`); character(true);
+  };
+  return h('div', { class: `tal-row ${open ? '' : 'locked'} ${open && !cur ? 'fresh' : ''}` },
+    h('span', { class: 'tal-lv' }, h('small', {}, 'Cấp'), h('b', {}, String(lv))),
+    ['a', 'b'].map((k) => {
+      const t = TALENTS[S.classId][lv][k];
+      const id = Object.keys(t.sk || {})[0];
+      return h('button', { class: `tal ${cur === k ? 'on' : ''}`, onclick: () => choose(k) },
+        h('b', {}, iconImg(id || 'nhanh_chieu', 20), ` ${t.name}`), h('small', {}, t.desc));
+    }));
+}
+// Linh thú: mang một con, đánh nhiều thì thân, thân thì mạnh lên
+function petPanel() {
+  const conq = conqueredCount(S);
+  return h('div', {},
+    h('p', { class: 'muted small' }, 'Mang theo một linh thú. Trong trận, cứ vài nước đi nó ra đòn một lần theo hệ của nó. Thắng trận càng nhiều càng thân, càng thân càng mạnh.'),
+    PET_IDS.map((id) => {
+      const p = PETS[id];
+      const own = petUnlocked(S, id);
+      const on = own && S.pet.on === id;
+      const g = petProgress(S, id);
+      const sp = own ? petSpec({ ...S, pet: { ...S.pet, on: id } }) : null;
+      const fx = sp ? [`${Math.round(sp.dmg * 100)}% công`, sp.crit ? `${Math.round(sp.crit * 100)}% chí mạng` : null, sp.burn ? `bỏng ${sp.burn[1]} lượt` : null,
+        sp.heal ? `hồi ${pct(sp.heal)} máu` : null, sp.armor ? `giáp ${pct(sp.armor)}` : null, sp.energy ? `+${+sp.energy.toFixed(1)} linh khí` : null].filter(Boolean).join(' · ') : null;
+      return h('div', { class: `pet-card e-${p.el} ${on ? 'on' : ''} ${own ? '' : 'locked'}` },
+        h('span', { class: 'pet-face' }, h('img', { src: `img/linh/${id}.webp`, alt: '', loading: 'lazy' })),
+        h('div', { class: 'shop-info' },
+          h('b', {}, p.name, ' ', elemTag(p.el)),
+          h('small', {}, p.desc),
+          own ? h('small', { class: 'gold' }, fx) : h('small', { class: 'gold' }, `Theo bạn khi dẹp yên ${p.need} vùng (đã dẹp ${conq})`),
+          own ? h('div', { class: 'pet-bond' }, iconImg('tim_thu', 16), h('div', { class: 'ach-bar' }, h('i', { style: { width: `${g.pct}%` } }), h('span', {}, g.max ? `Thân mật cấp ${g.n} (tối đa)` : `Thân mật cấp ${g.n} · còn ${fmt(g.left)}`))) : null),
+        own ? h('button', { class: `btn tiny ${on ? '' : 'primary'}`, onclick: () => {
+          const r = setPet(S, on ? null : id);
+          if (!r.ok) return toast(r.reason);
+          persist(); haptic('select'); character(true);
+        } }, on ? 'Cho nghỉ' : 'Mang theo') : null);
+    }));
+}
 function skillPanel() {
   const c = CLASSES[S.classId];
   const conq = conqueredCount(S);
   const learned = unlockedSkills(S);
+  const table = skillTable(S);
   return h('div', {},
     h('div', { class: 'shop-list' }, c.skills.map((id, i) => h('div', { class: `shop-row ${learned.includes(id) ? '' : 'locked'}` },
       h('div', { class: 'item-ico' }, iconImg(id, 36)),
       h('div', { class: 'shop-info' },
-        h('b', {}, SKILLS[id].name, h('small', { class: 'muted' }, ` · ${skillBars(SKILLS[id])} vạch linh khí`)),
-        h('small', {}, SKILLS[id].desc),
+        h('b', {}, table[id].name, h('small', { class: 'muted' }, ` · ${skillBars(table[id])} vạch linh khí`)),
+        h('small', {}, table[id].desc),
+        talentsOf(S, id).map((t) => h('small', { class: 'gold' }, `${t.name}: ${t.desc}`)),
         learned.includes(id) ? null : h('small', { class: 'gold' }, `Học ở cấp ${SKILL_UNLOCK_LEVELS[i]}`))))),
+    h('h3', {}, 'Nhánh kỹ năng'),
+    h('p', { class: 'muted small' }, `Mỗi mốc chọn một trong hai. Chọn lần đầu miễn phí, đổi nhánh tốn ${fmt(talentCost(S))} bạc.`),
+    TALENT_LEVELS.map(talentRow),
     h('h3', {}, 'Tước hiệu'),
     h('div', { class: 'titles' }, TITLES.map((ti) => h('div', { class: `title-row ${titleFor(conq).name === ti.name ? 'on' : ''} ${conq >= ti.need ? 'got' : ''}` },
       h('b', {}, ti.name), h('small', {}, `${ti.need} vùng · ${statsText(ti.bonus) || 'không cộng'}`)))),
@@ -1706,7 +1933,7 @@ let installEvt = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
 const installed = () => window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
 function installBlock() {
-  if (inTelegram || installed()) return null;
+  if (installed()) return null;
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   return [
     h('h3', {}, 'Cài vào điện thoại'),
@@ -1734,7 +1961,7 @@ function settings() {
       h('input', { type: 'checkbox', checked: S.settings.haptics, onchange: (e) => { S.settings.haptics = e.target.checked; setHaptics(S.settings.haptics); persist(); } }),
       ' Rung khi xếp hình'),
     h('h3', {}, 'Sao lưu'),
-    h('p', { class: 'muted small' }, inTelegram ? 'Tiến trình tự lưu trong tài khoản Telegram của bạn. Mã sao lưu dùng để chuyển sang trình duyệt khác.' : 'Tiến trình lưu trong trình duyệt này. Dùng mã sao lưu để chuyển máy.'),
+    h('p', { class: 'muted small' }, 'Tiến trình lưu trong trình duyệt này. Dùng mã sao lưu để chuyển máy.'),
     h('button', { class: 'btn', onclick: async () => { code.value = exportCode(S); code.select(); try { await navigator.clipboard.writeText(code.value); toast('Đã chép mã'); } catch { toast('Hãy tự chép mã bên dưới'); } } }, 'Tạo mã sao lưu'),
     code,
     imp,
@@ -1743,7 +1970,7 @@ function settings() {
         const s = importCode(imp.value);
         if (!s) return toast('Mã không hợp lệ');
         if (!(await askSure('Nạp mã sao lưu?', `Nạp nhân vật ${s.name} (cấp ${s.level})? Nhân vật hiện tại sẽ bị thay thế.`, 'Nạp'))) return;
-        S = s; session = null; persist(); toast('Đã nạp'); hub();
+        S = s; session = null; idleFrom = 0; persist(); toast('Đã nạp'); hub();
       },
     }, 'Nạp mã sao lưu'),
     h('h3', {}, 'Mã quà tặng'),
@@ -1757,8 +1984,11 @@ function settings() {
 
 // ---------- Khởi động ----------
 async function boot() {
-  initTelegram();
-  S = await loadGame();
+  watchSave({ lost: lostTab, state: saveBar });
+  claimSave();
+  S = loadGame();
+  if (S) idleFrom = S.updated || 0; // tắt game từ lúc nào: vào bản đồ thì tính thưởng
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // xin trình duyệt đừng tự dọn mất tiến trình
   if (S) setHaptics(S.settings.haptics);
   const tip = app.querySelector('.tagline');
   await loadSprites({ onProgress: (k) => { if (tip) tip.textContent = `Đang tải hình… ${Math.round(k * 100)}%`; } });

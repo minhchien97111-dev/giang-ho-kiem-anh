@@ -10,9 +10,9 @@ import { drawFigure } from './art/chars.js';
 import { sprite, blit } from './art/scenery.js';
 import { iconImg } from './art/icons.js';
 import { INK, makeCanvas, clamp, roundRectPath } from './art/draw.js';
-import { TERRITORIES, MATS, MAX_CONSUMABLE } from './data.js';
+import { ZONES, MATS, MAX_CONSUMABLE } from './data.js';
 import { h, modal, toast, fmt, floatUp } from './ui.js';
-import { haptic } from './tg.js';
+import { haptic } from './device.js';
 
 const rr = (a, b) => a + Math.random() * (b - a);
 const LAMP_GLOW = 'rgba(255,186,96,0.9)';
@@ -187,7 +187,7 @@ export function createExtras(o) {
     if (Math.abs(m.x - hero.x) > 110) { toast('Lại gần người buôn hơn chút'); return; }
     m.talk = true;
     haptic('light');
-    const t = TERRITORIES[tIndex];
+    const t = ZONES[tIndex];
     const wallet = h('div', { class: 'wallet mc-wallet' });
     const list = h('div', { class: 'shop-list' });
     const have = (e) => (e.kind === 'use' ? `${S.consumables[e.id] || 0}/${MAX_CONSUMABLE}`

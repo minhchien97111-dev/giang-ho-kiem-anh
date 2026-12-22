@@ -694,6 +694,39 @@ export function createSkillFx(front, back, { later, shake }) {
       wave(C.x, C.y, R * 1.6, '#8dffb0', { delay: 0.1 });
       return 430;
     },
+    // Chiêu của quân hệ Thủy: mũi tên nước xoáy bay thẳng tới rồi vỡ tung
+    thuy_tien({ C, T, dir }) {
+      const s = sizeOf(T);
+      const x0 = C.x + dir * C.w * 1.4; const y0 = C.y - C.h * 0.62;
+      const x1 = T.x; const y1 = T.y - T.h * 0.52;
+      const a = Math.atan2(y1 - y0, x1 - x0); const L = Math.max(44, s * 0.62);
+      // nước tụ lại thành mũi tên trước tay
+      for (let i = 0; i < 10; i++) {
+        const q = rnd(0, TAU); const r = rnd(18, 34);
+        front.paint({ life: 0.22, delay: i * 0.012, draw(g, k) { g.globalAlpha = k; g.beginPath(); g.arc(x0 + Math.cos(q) * r * (1 - k), y0 + Math.sin(q) * r * (1 - k), 3.4 * (0.5 + k), 0, TAU); g.fillStyle = '#8fdcff'; g.fill(); } });
+      }
+      front.paint({
+        life: 0.24, delay: 0.2,
+        draw(g, k) {
+          const e = k * k * 0.4 + k * 0.6;
+          const x = x0 + (x1 - x0) * e; const y = y0 + (y1 - y0) * e;
+          front.sprite('#3aa0ff', x, y, L * 1.1, L * 0.55, 0.85);
+          g.translate(x, y); g.rotate(a);
+          const body = (w, c) => { g.beginPath(); g.moveTo(L * 0.55, 0); g.quadraticCurveTo(L * 0.1, -w, -L * 0.85, -w * 0.25); g.quadraticCurveTo(-L * 0.5, 0, -L * 0.85, w * 0.25); g.quadraticCurveTo(L * 0.1, w, L * 0.55, 0); g.closePath(); g.fillStyle = c; g.fill(); };
+          body(L * 0.27, '#0f4fae'); body(L * 0.19, '#38a6f5'); body(L * 0.09, '#e4f8ff');
+          g.lineWidth = 2.4; g.strokeStyle = '#c8f1ff';
+          for (const f of [0, Math.PI]) { g.beginPath(); for (let i = 0; i <= 14; i++) { const u = i / 14; const px = L * 0.4 - u * L * 1.2; const py = Math.sin(u * 9 + k * 16 + f) * L * 0.2 * (0.35 + u * 0.65); if (i) g.lineTo(px, py); else g.moveTo(px, py); } g.stroke(); }
+        },
+      });
+      later(430, () => {
+        shake(7);
+        wave(T.x, T.y, s, '#8fdcff', { width: 10 });
+        front.flash(T.x, y1, s * 0.85, '#4ab8ff', { life: 0.3 });
+        front.sparks(T.x, y1, '#bfeeff', 24, { speed: s * 2.8, size: 5, g: 260 });
+        bubbles(T.x, T.y, s * 0.5, T.h * 0.9, 10, '#9fe4ff');
+      });
+      return 440;
+    },
     thuy_thuan({ C, edge }) {
       const R = Math.min(edge, Math.max(C.h * 0.6, C.w * 1.7)); const cy = C.y - C.h * 0.5;
       const water = [['#0f4fae', 2], ['#38a6f5', 0], ['#c8f1ff', -2.6]];

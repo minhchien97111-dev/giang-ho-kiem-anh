@@ -7,11 +7,11 @@ import { iconImg } from './art/icons.js';
 import { drawProp2, drawPropRow, drawPlatform2, preloadProps, platParts } from './art/props.js';
 import { loadImg, imgReady, bgSrc, soilOf, topColor, edgeColor, drawPanorama, panoramaFor, drawSoil, skyFade, preloadTheme } from './art/backdrops.js';
 import { INK, alpha, roundRectPath, makeCanvas, clamp } from './art/draw.js';
-import { territoryRoster, TERRITORIES, LORE, ELEMENTS, ITEMS, itemName, xpToNext, CHAMP_CHANCE, MONS, lookSize, wideLook, foeGlow, glowTier } from './data.js';
+import { territoryRoster, ZONES, HARD_FROM, isHard, baseZone, LORE, ELEMENTS, ITEMS, itemName, xpToNext, CHAMP_CHANCE, MONS, lookSize, wideLook, foeGlow, glowTier } from './data.js';
 import { mapState, isConquered, isTerritoryUnlocked, openChest, totalStones } from './state.js';
 import { MAP_IMG, WORLD_NODES } from './art/worldmap.js';
-import { h, modal, toast, sleep, fmt } from './ui.js';
-import { haptic, setBack } from './tg.js';
+import { h, modal, toast, sleep, fmt, fmtShort } from './ui.js';
+import { haptic } from './device.js';
 import { farmCfg, farmWants, setWake } from './farm.js';
 import { createBots } from './exploreBots.js';
 import { createExtras } from './exploreExtras.js';
@@ -55,7 +55,8 @@ const keptLayers = { key: '', back: null, ground: null };
 const freeCanvas = (c) => { if (c && c.width) { c.width = 0; c.height = 0; } };
 
 // menu: các nút chức năng gọn ở góc trên ({ label, icon, tint, badge, go }); face: ảnh chân dung; onMe: bấm chân dung;
-// onWorld: mở bản đồ giang hồ (đi quá mép trái cũng hỏi); onBack: nút Back của Telegram
+// onWorld: mở bản đồ giang hồ (đi quá mép trái cũng hỏi)
+// canQuick(m), quickLeft(), onQuick(m, farm): hạ nhanh quân yếu ngay trên bản đồ, khỏi vào trận
 // onFarm: mở bảng Tự động (treo máy); session.farm = { on, wins, losses, lossRow, xp, coins } giữ qua các trận
 // Treo máy: cộng phần thưởng một trận thắng vào phiên đang treo (đá theo cấp, số nguyên liệu, số món đồ rơi).
 // main.js gọi sau mỗi trận thắng lúc treo máy; dải "Đang treo máy" trên bản đồ hiện lại bằng farmLoot.
@@ -81,9 +82,10 @@ export function farmLoot(f) {
   return out.join(' · ');
 }
 
-export function startExplore(root, { S, session, onEncounter, persist, menu = [], face = null, onMe = null, onWorld = null, onBack = null, onFarm = null, powerNote = () => '' }) {
+export function startExplore(root, { S, session, onEncounter, persist, menu = [], face = null, onMe = null, onWorld = null, onFarm = null, powerNote = () => '', canQuick = () => false, quickLeft = () => 0, onQuick = () => false }) {
   const tIndex = session.tIndex;
-  const t = TERRITORIES[tIndex];
+  const t = ZONES[tIndex];
+  const hard = isHard(tIndex);
   const level = session.level;
   const theme = level.theme;
   const mood = MOODS[theme.mood] || MOODS.day;
@@ -112,13 +114,14 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
   const goal = h('div', { class: 'ex-goal' });
   const walletEl = h('div', { class: 'wallet' });
   // Góc trái: chân dung, cấp, tên, thanh kinh nghiệm, tiền. Góc phải: hàng nút chức năng và tên vùng.
-  const need = xpToNext(S.level);
-  const xpPct = Math.max(0, Math.min(1, S.xp / need));
+  const lvEl = h('span', { class: 'ex-lv' });
+  const xpFill = h('i');
+  const xpText = h('span');
   const meBtn = h('button', { class: 'ex-me', onclick: () => go(onMe) },
-    h('span', { class: 'ex-face' }, h('span', { class: 'ex-face-in' }, face), h('span', { class: 'ex-lv' }, String(S.level))),
+    h('span', { class: 'ex-face' }, h('span', { class: 'ex-face-in' }, face), lvEl),
     h('span', { class: 'ex-me-info' },
       h('b', {}, S.name),
-      h('span', { class: 'ex-xp' }, h('i', { style: { width: `${xpPct * 100}%` } }), h('span', {}, `${(xpPct * 100).toFixed(1).replace('.', ',')}%`)),
+      h('span', { class: 'ex-xp' }, xpFill, xpText),
       walletEl));
   const icons = h('div', { class: `ex-icons ${iconsClosed ? 'closed' : ''}` }, menu.map((m) =>
     h('button', { class: 'ex-ico', onclick: () => go(m.go) },
@@ -127,18 +130,19 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
   // Bản đồ nhỏ góc phải: một góc tranh giang hồ quanh vùng đang đứng, chạm vào mở bản đồ thế giới
   function miniMap() {
     const MW = 340, MH = Math.round(MW * 1376 / 768); // tranh bando.webp thu nhỏ còn rộng 340px
-    const here = WORLD_NODES[tIndex];
+    const here = WORLD_NODES[baseZone(tIndex)];
+    const from = tIndex - baseZone(tIndex); // Ác mộng dùng chung tranh với vùng thường
     const inner = h('div', { class: 'mm-inner', style: {
       width: `${MW}px`, height: `${MH}px`, backgroundImage: `url(${MAP_IMG})`,
       left: `clamp(calc(100% - ${MW}px), calc(50% - ${Math.round(here.x * MW)}px), 0px)`,
       top: `clamp(calc(100% - ${MH}px), calc(50% - ${Math.round(here.y * MH)}px), 0px)`,
-    } }, WORLD_NODES.map((n, i) => (i === tIndex || !isTerritoryUnlocked(S, i) ? null
-      : h('i', { class: `mm-dot ${isConquered(S, i) ? 'done' : ''}`, style: { left: `${n.x * MW}px`, top: `${n.y * MH}px` } }))),
+    } }, WORLD_NODES.map((n, i) => (from + i === tIndex || !isTerritoryUnlocked(S, from + i) ? null
+      : h('i', { class: `mm-dot ${isConquered(S, from + i) ? 'done' : ''}`, style: { left: `${n.x * MW}px`, top: `${n.y * MH}px` } }))),
     h('i', { class: 'mm-here', style: { left: `${here.x * MW}px`, top: `${here.y * MH}px` } }));
     return h('button', { class: 'ex-map', 'aria-label': 'Mở bản đồ giang hồ', onclick: () => go(onWorld) },
       inner,
-      h('span', { class: 'mm-tag' }, tIndex === 0 ? 'Làng tân thủ' : `Vùng ${tIndex + 1}/${TERRITORIES.length}`),
-      h('span', { class: 'mm-name' }, t.place));
+      h('span', { class: 'mm-tag' }, tIndex === 0 ? 'Làng tân thủ' : `${hard ? 'Ác mộng' : 'Vùng'} ${baseZone(tIndex) + 1}/${HARD_FROM}`),
+      h('span', { class: 'mm-name' }, ZONES[baseZone(tIndex)].place));
   }
   const fold = h('button', { class: `ex-fold ${iconsClosed ? 'closed' : ''}`, 'aria-label': 'Thu gọn', onclick: () => {
     iconsClosed = !iconsClosed;
@@ -150,6 +154,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
   const btnR = h('button', { class: 'cbtn c-right', 'aria-label': 'Sang phải' });
   const btnJ = h('button', { class: 'cbtn c-jump', 'aria-label': 'Nhảy' });
   const btnA = h('button', { class: 'act-btn hide' });
+  const btnQ = h('button', { class: 'act-btn quick hide', onclick: () => { if (actTarget) quickHit(actTarget.it.ref); } });
   // Treo máy: nút mở bảng Tự động, và dải trạng thái khi đang treo
   const farmOn = () => !!(session.farm && session.farm.on);
   const btnAuto = onFarm ? h('button', { class: `ex-auto ${farmOn() ? 'on' : ''}`, 'aria-label': 'Tự động', onclick: () => go(onFarm) },
@@ -168,8 +173,10 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
         loot ? h('small', { class: 'fp-loot' }, loot) : null),
       h('button', { class: 'btn tiny danger', onclick: () => stopFarm('Đã dừng treo máy') }, 'Dừng'));
   }
-  const hint = h('div', { class: 'ex-hint' }, 'Giữ ◀ ▶ để đi, ▲ để nhảy · tới gần quân địch thì bấm Đánh');
-  const wrap = h('div', { class: `explore mood-${theme.mood}` },
+  const hint = h('div', { class: `ex-hint ${S.settings.hint ? 'hide' : ''}` }, 'Giữ ◀ ▶ để đi, ▲ để nhảy · tới gần quân địch thì bấm Đánh');
+  // Đi được một lần là biết cách rồi: nhớ vào save, từ sau khỏi nhắc
+  const hideHint = () => { hint.classList.add('hide'); if (!S.settings.hint) { S.settings.hint = true; persist(); } };
+  const wrap = h('div', { class: `explore mood-${theme.mood} ${hard ? 'hard' : ''}` },
     canvas,
     h('div', { class: 'ex-top' },
       meBtn,
@@ -178,13 +185,12 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
         h('div', { class: 'ex-bar' }, fold, icons))),
     h('div', { class: 'ex-sub' }, goal, mini),
     h('div', { class: 'ctl ctl-left' }, btnL, btnR),
-    h('div', { class: 'ctl ctl-right' }, btnA, btnJ),
+    h('div', { class: 'ctl ctl-right' }, btnQ, btnA, btnJ),
     btnAuto,
     farmPill,
     hint,
     h('div', { class: 'ex-flash' }));
   root.replaceChildren(wrap);
-  setBack(onBack ? () => go(onBack) : null);
   // Rời màn đi đường sang màn khác (nhân vật, chợ, bản đồ…): dừng vòng lặp, nhớ chỗ đứng
   function go(fn) {
     if (locked || !fn) return;
@@ -200,13 +206,17 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     const conq = isConquered(S, tIndex);
     const elite = session.monsters.find((m) => m.id === 'elite');
     let text;
-    const nxt = TERRITORIES[tIndex + 1];
+    const nxt = ZONES[tIndex + 1];
     if (conq && nxt && !isConquered(S, tIndex + 1)) text = `Đã dẹp yên · mở Giang hồ để tới ${nxt.place}`;
     else if (conq) text = 'Đã dẹp yên. Luyện công, tìm rương báu.';
     else if (!ms.gate) text = `Hạ ${elite.enemy.name} giữ cổng trại`;
     else text = `Vào trại, đánh bại ${t.lord}`;
     goal.replaceChildren(h('span', { class: 'goal-text' }, text), h('span', { class: 'chest-count' }, iconImg('star', 14), ` ${ms.chests.length}/${level.chests.length}`));
-    walletEl.replaceChildren(iconImg('coin', 16), fmt(S.coins), iconImg('da1', 16), fmt(totalStones(S)));
+    walletEl.replaceChildren(iconImg('coin', 16), fmtShort(S.coins), iconImg('da1', 16), fmtShort(totalStones(S)));
+    const k = Math.max(0, Math.min(1, S.xp / xpToNext(S.level))) * 100; // hạ nhanh, mở rương ngay trên bản đồ cũng lên cấp được
+    lvEl.textContent = String(S.level);
+    xpFill.style.width = `${k}%`;
+    xpText.textContent = `${k.toFixed(1).replace('.', ',')}%`;
   }
   refreshHud();
 
@@ -414,6 +424,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
 
   // ---------- Hiệu ứng ----------
   const fx = [];
+  const slashes = []; // vệt chém khi hạ nhanh
   function puff(x, y, n) {
     for (let i = 0; i < n; i++) fx.push({ k: 'dust', x: x + (Math.random() - 0.5) * 14, y: y - 2, vx: (Math.random() - 0.5) * 50, vy: -20 - Math.random() * 30, life: 0.45, age: 0 });
   }
@@ -457,6 +468,9 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     actTarget = it ? { key, it } : null;
     btnA.classList.toggle('hide', !it);
     btnA.classList.toggle('fight', !!it && (it.kind === 'monster' || it.kind === 'duel'));
+    const q = !!it && it.kind === 'monster' && canQuick(it.ref);
+    btnQ.classList.toggle('hide', !q);
+    if (q) { const n = quickLeft(); btnQ.classList.toggle('empty', !n); btnQ.replaceChildren(iconImg('don_nhanh', 20), h('b', {}, 'Hạ nhanh'), h('small', {}, `còn ${n}`)); }
     if (!it) return;
     if (it.kind === 'monster' || it.kind === 'duel') {
       const e = it.ref.enemy;
@@ -577,6 +591,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
       if (hero.ground && Math.abs(m.y - hero.y) < 30 && Math.abs(m.x - hero.x) < halfOf(m) + HALF + 30) {
         farmTarget = null;
         auto = null;
+        if (fcfg.quick && quickLeft() > 0 && canQuick(m) && quickHit(m, session.farm)) { farmT = 0.6; farmHud(); return; }
         encounter(m, true, true);
         return;
       }
@@ -622,7 +637,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
   }
   function respawn() {
     for (const m of monsters) {
-      if (m.alive || m.rank === 'boss' || !m.deadAt) continue;
+      if (m.alive || m.rank === 'boss' || !m.deadAt || Date.now() < m.deadAt) continue;
       const x = spawnX(m);
       if (x == null) continue;
       m.alive = true;
@@ -633,6 +648,24 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
       puff(m.x, m.y, m.champ ? 18 : 10);
       if (m.champ) toast(`Quái tinh anh xuất hiện: ${m.enemy.name}!`);
     }
+  }
+
+  // Hạ nhanh quân yếu: một nhát chém ngay trên bản đồ, nhận thưởng luôn; quân hiện lại sau một nhịp
+  function quickHit(m, farm = null) {
+    if (locked || !m || !m.alive || !onQuick(m, farm)) return false;
+    bots.release(m);
+    hero.facing = m.x >= hero.x ? 1 : -1;
+    m.alive = false;
+    m.deadAt = Date.now() + 700;
+    slashes.push({ x: m.x, y: m.y - tagH(m) * 0.45, dir: hero.facing, age: 0 });
+    puff(m.x, m.y, 12);
+    sparkle(m.x, m.y - 24);
+    haptic('medium');
+    actTarget = null;
+    btnA.classList.add('hide');
+    btnQ.classList.add('hide');
+    refreshHud();
+    return true;
   }
 
   async function encounter(m, asked = false, quiet = false) {
@@ -650,7 +683,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     if (m.rank === 'boss' && !(quiet && isConquered(S, tIndex))) { // treo máy tỉ thí chủ tướng đã hàng thì khỏi hỏi
       const conq = isConquered(S, tIndex);
       const ok = await modal(conq
-        ? { title: t.lord, body: `<p class="story">${t.win}</p><p>Tỉ thí lại với ${t.lord} để luyện công?</p>`, buttons: [{ label: 'Thôi', value: false }, { label: 'Tỉ thí', kind: 'primary', value: true }] }
+        ? { title: t.lord, body: `<p class="story">${t.win}</p><p>Tỉ thí lại với ${t.lord} để luyện công?</p>${powerNote(m)}`, buttons: [{ label: 'Thôi', value: false }, { label: 'Tỉ thí', kind: 'primary', value: true }] }
         : { title: `${t.lord} xuất trận`, body: `<p class="story">${t.intro}</p>${powerNote(m)}`, buttons: [{ label: 'Lui lại', value: false }, { label: 'Nghênh chiến', kind: 'primary', value: true }] });
       if (!ok) { retreatFrom(m, false); locked = false; return; }
     } else if (m.champ && !quiet) {
@@ -749,7 +782,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
 
   // ---------- Nhập liệu ----------
   const hold = (btn, on, off) => {
-    btn.addEventListener('pointerdown', (e) => { e.preventDefault(); try { btn.setPointerCapture(e.pointerId); } catch { /* bỏ qua */ } btn.classList.add('on'); hint.classList.add('hide'); on(); });
+    btn.addEventListener('pointerdown', (e) => { e.preventDefault(); try { btn.setPointerCapture(e.pointerId); } catch { /* bỏ qua */ } btn.classList.add('on'); hideHint(); on(); });
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(ev, () => { btn.classList.remove('on'); off && off(); });
     btn.addEventListener('contextmenu', (e) => e.preventDefault());
   };
@@ -768,7 +801,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     manualStop();
     const r = canvas.getBoundingClientRect();
     tapWorld(cam.x + (e.clientX - r.left) / view.k, cam.y + (e.clientY - r.top) / view.k);
-    hint.classList.add('hide');
+    hideHint();
   });
   // Chạm vào thế giới: đi tới đó (nhảy qua các bậc nếu cần) và tương tác với thứ được chạm
   function tapWorld(wx, wy) {
@@ -809,7 +842,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     if (e.target && /input|textarea/i.test(e.target.tagName)) return;
     const k = KEYS[e.key];
     const isDown = e.type === 'keydown';
-    if (k) { e.preventDefault(); input[k] = isDown; if (isDown) { auto = null; manualStop(); } hint.classList.add('hide'); return; }
+    if (k) { e.preventDefault(); input[k] = isDown; if (isDown) { auto = null; manualStop(); } hideHint(); return; }
     if (!isDown || e.repeat) return;
     if (['ArrowUp', 'w', 'W', ' '].includes(e.key)) { e.preventDefault(); jump(); }
     else if (['ArrowDown', 's', 'S'].includes(e.key)) { e.preventDefault(); dropDown(); }
@@ -1233,6 +1266,24 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
       ctx.fillStyle = p.k === 'dust' ? `rgba(240,230,210,${a * 0.6})` : `rgba(255,236,150,${a})`;
       ctx.fill();
     }
+    for (const s of slashes) {
+      const k = s.age / 0.28;
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.scale(s.dir, 1);
+      ctx.rotate(-0.5);
+      ctx.globalAlpha = 1 - k * k;
+      ctx.beginPath();
+      ctx.arc(-26, 0, 44, -1.1 + k * 0.5, -1.1 + Math.min(2.2, k * 5));
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 9 * (1 - k * 0.6);
+      ctx.strokeStyle = 'rgba(255, 214, 110, 0.75)';
+      ctx.stroke();
+      ctx.lineWidth = 4 * (1 - k * 0.6);
+      ctx.strokeStyle = '#fffbe8';
+      ctx.stroke();
+      ctx.restore();
+    }
     extras.drawOver(ctx, T, nameTag); // vòng đếm rương vàng, tên người buôn, thời tiết
     drawMini();
   }
@@ -1337,6 +1388,8 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     if (!locked) bots.update(dt, now);
     for (const p of fx) { p.age += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 120 * dt; }
     for (let i = fx.length - 1; i >= 0; i--) if (fx[i].age >= fx[i].life) fx.splice(i, 1);
+    for (const s of slashes) s.age += dt;
+    while (slashes.length && slashes[0].age >= 0.28) slashes.shift();
     session.hero = { x: hero.x, y: hero.ground ? hero.y : surfaces[hero.surf].y, facing: hero.facing };
     hudT -= dt;
     if (hudT <= 0) { updateActionButton(); hudT = 0.1; }
@@ -1364,6 +1417,7 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
     // advance(giây): chạy mô phỏng ngay lập tức (để thử khi tab chạy nền không có requestAnimationFrame)
     const advance = (sec) => { let t = performance.now(); for (let k = 0; k < sec * 30 && running; k++) { t += 1000 / 30; simulate(1 / 30, t); } return { x: hero.x, y: hero.y, locked }; };
     window.__explore = { hero, monsters, bots: bots.list, session, input, tapWorld, jump, isLocked: () => locked, cam, view, surfaces, advance, auto: () => auto };
+    window.__explore.quickHit = quickHit;
     Object.assign(window.__explore, extras.debug); // setHour, spawnGold, spawnMerchant, weather
   }
   return { stop };

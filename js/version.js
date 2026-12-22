@@ -1,2 +1,2 @@
 // TỰ SINH bởi tools/make-sw.mjs từ package.json, đừng sửa tay.
-export const BUILD = '0.16.4';
+export const BUILD = '0.17.0';

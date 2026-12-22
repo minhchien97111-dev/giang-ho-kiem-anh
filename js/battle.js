@@ -11,8 +11,10 @@
 //  - Đánh theo lượt: ra đòn chậm mà nặng (STRONG.pace), vừa bị đóng băng, tê liệt thì kháng lần kế (STRONG.resist).
 import {
   createGrid, findGroups, findMoves, clearAndCollapse, shuffleGrid, isAdjacent, swapCells, previewMove,
+  hasSpecial, expandBlasts, specialsFrom, retype,
 } from './board.js';
 import { TILE_TYPES, ROWS, COLS, MAX_ENERGY, MAX_MORALE, SKILLS, ITEMS, elementMult, dodgeChance, defK, energyGain } from './data.js';
+import { moveOf, BOSS_MOVES, DEMON_MOVES } from './moves.js';
 
 // Hằng số cân bằng
 // heal: mỗi ô sâm hồi chừng này phần máu tối đa; armor: mỗi ô khiên cho giáp; cap: giáp từ khiên tối đa
@@ -31,7 +33,7 @@ export const DOT_SECONDS = 3;       // bỏng/độc: 3 giây tính một "lư�
 const FREEZE_SECONDS = { p: 2.5, e: 5 }; // đóng băng: ta khựng tay / thanh của địch đứng yên
 export const RAGE = { act: 9, step: 0.15 }; // chủ tướng: từ lần ra tay thứ act mỗi đòn mạnh thêm step để trận không kéo dài mãi
 // Hộ thể cương khí và Vận công của quái mạnh. Số lần tính theo lần ra tay của địch ở từng chế độ (theo lượt / thanh hành động).
-export const GUARD_CUT = { tile: 0.6, skill: 0.3 };  // cương khí còn: đòn kiếm mất 60%, tuyệt chiêu mất 30% sát thương
+export const GUARD_CUT = { tile: 0.6, skill: 0.3, pet: 0.3 };  // cương khí còn: đòn kiếm mất 60%, tuyệt chiêu mất 30% sát thương
 export const BREAK_VULN = 0.5;                       // vỡ cương khí: lộ sơ hở, chịu thêm 50% sát thương
 export const GUARD_BACK = { turn: 4, gauge: 4 };     // vỡ rồi thì sau chừng này lần ra tay cương khí hồi lại
 export const VULN_ACTS = { turn: 2, gauge: 2 };      // sơ hở kéo dài chừng này lần ra tay
@@ -69,8 +71,14 @@ export function makeFighter(spec, isPlayer) {
     acc: spec.acc || 0, // chính xác & né tránh: chỉ tính cho đòn kiếm
     eva: spec.eva || 0,
     skills: spec.skills || [],
+    table: spec.table || null, // chiêu đã chỉnh theo nhánh kỹ năng (talents.js): { id: chiêu }; không có thì dùng SKILLS
     passive: spec.passive || {},
     status: { burn: null, poison: null, frozen: false, dodge: 0 },
+    thorn: 0,       // giáp phản: phần sát thương giáp đỡ được dội lại kẻ đánh (tới khi hết giáp)
+    mirror: 0,      // gương nước: số lần ra tay còn dội lại sát thương; reflect: phần dội lại
+    reflect: 0,
+    rage: 0,        // nổi giận: đòn mạnh thêm chừng này
+    revived: false, // đã dùng lượt đứng dậy (nhánh Bất Khuất)
     isPlayer,
     // AI: smart 0 chỉ nhìn nước trước mắt, 1 tính cả ô rơi liên hoàn, 2 tính thêm nước đáp của đối thủ (phá bộ 4, giữ máu)
     smart: spec.smart ?? 1,
@@ -100,6 +108,10 @@ export class Battle {
     this.aiNoise = aiNoise;
     this.mode = mode;
     this.pref = pref;
+    this.pet = player.pet ? { ...player.pet, wait: player.pet.every } : null; // linh thú đi cùng ta
+    this.move = mode === 'gauge' ? moveOf(enemy) : null; // chiêu riêng của chủ tướng (moves.js)
+    this.moveWait = this.move ? this.move.first || 0 : 0;
+    this.phase = false; // Độc Cô Ma Quân đã nhập ma, Xích Diện Hổ đã nổi giận
     this.gauge = 0;                              // 0..1, thanh hành động của địch
     this.gaugeTime = enemy.gaugeTime || 40;      // số giây để đầy nếu ta đứng yên
     this.enemyActs = 0;
@@ -123,7 +135,7 @@ export class Battle {
   armPowers() {
     const e = this.e;
     if (!e.strong) return;
-    const knows = (f) => this.p.skills.some((id) => SKILLS[id] && f(SKILLS[id]));
+    const knows = (f) => this.p.skills.some((id) => SKILLS[id] && f(this.sk(this.p, id)));
     if (knows((s) => s.pha)) { e.guardOn = true; e.guardUp = true; }
     if (e.ult > 0 && e.level >= CHARGE_LEVEL && knows((s) => s.cut)) {
       e.chargeOn = true;
@@ -133,6 +145,8 @@ export class Battle {
 
   fighter(who) { return who === 'p' ? this.p : this.e; }
   other(who) { return who === 'p' ? 'e' : 'p'; }
+  // Chiêu của một bên: người chơi có thể đã chỉnh theo nhánh kỹ năng
+  sk(f, id) { return (f.table && f.table[id]) || SKILLS[id]; }
 
   isFrozen(who) { return this.mode === 'gauge' ? this.freezeLeft[who] > 0 : this.fighter(who).status.frozen; }
 
@@ -142,6 +156,7 @@ export class Battle {
       status: {
         burn: f.status.burn ? f.status.burn.turns : 0, poison: f.status.poison ? f.status.poison.turns : 0, frozen: this.isFrozen(who), dodge: f.status.dodge,
         guard: f.guardOn && f.guardUp, vuln: f.guardOn && !f.guardUp ? f.vuln : 0, charge: f.charging,
+        mirror: f.mirror, rage: f.rage > 0,
       },
     });
     return { p: s(this.p, 'p'), e: s(this.e, 'e') };
@@ -149,6 +164,12 @@ export class Battle {
 
   checkOver(events) {
     if (this.over) return true;
+    if (this.p.hp <= 0 && this.e.hp > 0 && this.p.passive.revive && !this.p.revived) { // Bất Khuất: gục một lần thì đứng dậy
+      this.p.revived = true;
+      this.p.hp = Math.max(1, Math.round(this.p.maxHp * this.p.passive.revive));
+      events.push({ type: 'revive', who: 'p', amount: this.p.hp, snap: this.snap() });
+      return false;
+    }
     if (this.e.hp <= 0) { this.over = true; this.winner = 'p'; }
     else if (this.p.hp <= 0) { this.over = true; this.winner = 'e'; }
     if (this.over) events.push({ type: 'end', winner: this.winner });
@@ -166,14 +187,16 @@ export class Battle {
   }
 
   // ignoreGuard: chiêu 3 vạch xuyên qua cương khí
-  damage(attWho, raw, { source = 'tile', pierce = false, noDodge = false, ignoreGuard = false } = {}) {
+  // element, crit: hệ và tỉ lệ chí mạng riêng (linh thú); critPlus: chí mạng cộng thêm của chiêu
+  damage(attWho, raw, { source = 'tile', pierce = false, noDodge = false, ignoreGuard = false, element = null, crit: ownCrit = null, critPlus = 0 } = {}) {
     const att = this.fighter(attWho);
     const def = this.fighter(this.other(attWho));
     if (def.hp <= 0) return { amount: 0, absorbed: 0 };
     if ((source === 'tile' || source === 'skill') && !noDodge && this.tryDodge(attWho)) return { amount: 0, absorbed: 0, dodged: true };
-    const em = elementMult(att.element, def.element); // khắc hệ: +10% công, bị khắc: -10%
-    const crit = att.crit > 0 && this.rng() < att.crit;
-    let dmg = raw * em * (crit ? CRIT_MULT + att.critDmg : 1);
+    const em = elementMult(element || att.element, def.element); // khắc hệ: +10% công, bị khắc: -10%
+    const chance = (ownCrit ?? att.crit) + critPlus;
+    const crit = chance > 0 && this.rng() < chance;
+    let dmg = raw * em * (1 + att.rage) * (crit ? CRIT_MULT + (ownCrit === null ? att.critDmg : 0) : 1);
     if (!pierce) { const K = defK(att.level); dmg = (dmg * K) / (K + def.def); }
     let guarded = false;
     if (def.guardOn) {
@@ -189,7 +212,13 @@ export class Battle {
     }
     def.hp = Math.max(0, def.hp - dmg);
     if (attWho === 'p') { this.stats.damageDealt += dmg + absorbed; if (crit) this.stats.crits++; }
-    return { amount: dmg, absorbed, elem: em, crit, guarded, vuln: def.guardOn && !def.guardUp && def.vuln > 0 };
+    const out = { amount: dmg, absorbed, elem: em, crit, guarded, vuln: def.guardOn && !def.guardUp && def.vuln > 0 };
+    // dội lại kẻ đánh: gương nước của chủ tướng (không giết được người), giáp phản của Thủy Thuẫn
+    let back = def.mirror > 0 && source !== 'pet' ? Math.min(att.hp - 1, Math.round((dmg + absorbed) * def.reflect)) : 0;
+    if (def.thorn > 0 && absorbed > 0) back += Math.round(absorbed * def.thorn);
+    if (def.armor <= 0) def.thorn = 0;
+    if (back > 0) { att.hp = Math.max(0, att.hp - back); out.back = back; }
+    return out;
   }
 
   // ---- Hiệu ứng của một nhóm ô ----
@@ -226,7 +255,7 @@ export class Battle {
       }
       case 'phu': {
         // theo số ô; hệ Thủy được thêm đúng 50% (giữ phần lẻ: 3 ô được 4,5 điểm)
-        const gain = energyGain(n) * (1 + (a.passive.energyBonus || 0));
+        const gain = (n < 3 ? (energyGain(3) * n) / 3 : energyGain(n)) * (1 + (a.passive.energyBonus || 0)); // ô thần nổ trúng 1, 2 ô phù: tính theo phần
         const real = Math.min(a.maxEnergy - a.energy, gain);
         a.energy += real;
         fx.amount = real;
@@ -265,6 +294,7 @@ export class Battle {
     if (this.over) return { valid: false, reason: 'over' };
     if (this.mode === 'gauge' && this.isFrozen(this.turn)) return { valid: false, reason: 'frozen' };
     if (!isAdjacent(a, b)) return { valid: false, reason: 'adjacent' };
+    if (this.grid[a[0]][a[1]].lock || this.grid[b[0]][b[1]].lock) return { valid: false, reason: 'locked' };
     swapCells(this.grid, a, b);
     const groups = findGroups(this.grid);
     if (!groups.length) {
@@ -278,16 +308,27 @@ export class Battle {
     let extra = false;
     let current = groups;
     while (current.length) {
-      const fx = current.map((g) => this.applyGroup(who, g, combo));
+      // bộ từ 5 ô để lại một ô thần; ăn trúng ô thần thì các ô chung quanh nổ theo, mỗi loại tính như ăn chừng đó ô
+      const keep = specialsFrom(current, combo ? [] : [a, b]);
+      const { bursts, blasts } = hasSpecial(this.grid) ? expandBlasts(this.grid, current) : { bursts: [], blasts: [] };
+      const all = bursts.length ? [...current, ...bursts] : current;
+      const fx = all.map((g) => this.applyGroup(who, g, g.burst ? combo + 1 : combo));
       if (who === 'p') for (const g of current) this.stats.bigGroup = Math.max(this.stats.bigGroup, g.size);
       if (current.some((g) => g.size >= 4)) extra = true;
-      const res = clearAndCollapse(this.grid, current, this.rng, TILE_TYPES);
-      events.push({ type: 'cascade', who, combo, groups: current, fx, ...res, snap: this.snap() });
+      const defused = all.some((g) => g.cells.some(([r, c]) => this.grid[r][c].bomb));
+      const freed = this.freeNear(all);
+      const res = clearAndCollapse(this.grid, all, this.rng, TILE_TYPES, keep);
+      events.push({ type: 'cascade', who, combo, groups: all, fx, blasts, defused, freed, ...res, snap: this.snap() });
       combo++;
       current = findGroups(this.grid);
     }
     if (who === 'p') this.stats.maxCombo = Math.max(this.stats.maxCombo, combo);
     if (this.checkOver(events)) return { valid: true, events };
+    if (who === 'p') {
+      this.afterMove(events);
+      if (this.over) return { valid: true, events };
+    }
+    if (findMoves(this.grid).length === 0 && this.clearLocks()) events.push({ type: 'marks', marks: this.marks() });
     if (findMoves(this.grid).length === 0) {
       shuffleGrid(this.grid, this.rng, TILE_TYPES);
       events.push({ type: 'shuffle', grid: this.grid.map((row) => row.map((t) => ({ ...t }))) });
@@ -308,6 +349,73 @@ export class Battle {
       this.endTurn(events);
     }
     return { valid: true, events };
+  }
+
+  // ---- Ô bị lưới, băng, bùa của chủ tướng ----
+  // Dấu trên các ô để màn hình vẽ: { số hiệu ô: { lock, ice, bomb } }
+  marks() {
+    const out = {};
+    for (const row of this.grid) for (const t of row) if (t.lock || t.bomb) out[t.id] = { lock: t.lock || 0, ice: !!t.ice, bomb: t.bomb || 0 };
+    return out;
+  }
+  clearLocks() {
+    let n = 0;
+    for (const row of this.grid) for (const t of row) if (t.lock) { delete t.lock; delete t.ice; n++; }
+    return n;
+  }
+  // Ăn bộ sát bên ô bị khoá thì gỡ khoá. Trả về số hiệu các ô vừa gỡ
+  freeNear(groups) {
+    const out = [];
+    for (const g of groups) for (const [r, c] of g.cells) for (const [y, x] of [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]]) {
+      const t = this.grid[y] && this.grid[y][x];
+      if (t && t.lock) { delete t.lock; delete t.ice; out.push(t.id); }
+    }
+    return out;
+  }
+  // Sau mỗi nước đi của ta: hồi máu (nhánh Trường Lưu), linh thú ra đòn, lưới và băng tan dần, bùa đếm ngược
+  afterMove(events) {
+    const p = this.p;
+    if (p.passive.regen && p.hp < p.maxHp) {
+      const real = Math.min(p.maxHp - p.hp, Math.max(1, Math.round(p.maxHp * p.passive.regen)));
+      p.hp += real;
+      events.push({ type: 'regen', who: 'p', amount: real, snap: this.snap() });
+    }
+    if (this.pet && --this.pet.wait <= 0) {
+      this.pet.wait = this.pet.every;
+      this.petAct(events);
+      if (this.over) return;
+    }
+    let changed = false;
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const t = this.grid[r][c];
+      if (t.lock) { changed = true; if (--t.lock <= 0) { delete t.lock; delete t.ice; } }
+      if (!t.bomb) continue;
+      changed = true;
+      if (--t.bomb > 0) continue;
+      delete t.bomb;
+      let amount = Math.max(1, Math.round(p.maxHp * BOSS_MOVES.phan_quan.blast));
+      const absorbed = Math.min(p.armor, amount);
+      p.armor -= absorbed;
+      amount -= absorbed;
+      p.hp = Math.max(0, p.hp - amount);
+      events.push({ type: 'boom', who: 'e', r, c, amount, absorbed, snap: this.snap() });
+      if (this.checkOver(events)) return;
+    }
+    if (changed) events.push({ type: 'marks', marks: this.marks() });
+  }
+  petAct(events) {
+    const { pet, p, e } = this;
+    const fx = { ...this.damage('p', p.atk * pet.dmg, { source: 'pet', noDodge: true, element: pet.element, crit: pet.crit }) };
+    if (pet.burn) {
+      const dmg = Math.max(1, Math.round(p.atk * pet.burn[0] * elementMult(pet.element, e.element)));
+      const old = e.status.burn;
+      if (!old || old.dmg * old.turns < dmg * pet.burn[1]) { e.status.burn = { dmg, turns: pet.burn[1] }; fx.burn = true; }
+    }
+    if (pet.heal) { const real = Math.min(p.maxHp - p.hp, Math.round(p.vit * pet.heal)); p.hp += real; fx.healed = real; }
+    if (pet.armor) { const before = p.armor; p.armor = Math.max(before, Math.min(Math.round(p.vit * TILE_FX.cap), before + Math.round(p.vit * pet.armor))); fx.armorGain = p.armor - before; }
+    if (pet.energy) { const real = Math.min(p.maxEnergy - p.energy, pet.energy); p.energy += real; fx.energy = real; }
+    events.push({ type: 'pet', who: 'p', id: pet.id, name: pet.name, act: pet.act, ...fx, snap: this.snap() });
+    this.checkOver(events);
   }
 
   endTurn(events) {
@@ -441,7 +549,8 @@ export class Battle {
     this.flags = { skill: false, item: false };
     e.energy = Math.min(e.maxEnergy, e.energy + ENEMY_ENERGY);
     this.turn = 'e';
-    if (this.powerTick('e', events)) { this.turn = 'p'; return; }
+    if (e.mirror > 0) e.mirror--;
+    if (this.powerTick('e', events) || this.bossMove(events)) { this.turn = 'p'; return; }
     const sk = this.aiChooseSkill();
     if (sk) events.push(...this.useSkill(sk).events);
     if (!this.over) {
@@ -453,10 +562,77 @@ export class Battle {
     this.turn = 'p';
   }
 
+  // Chiêu riêng của chủ tướng (moves.js). Trả về true nếu lần ra tay này đã dùng để tung chiêu (không đánh thường nữa).
+  bossMove(events) {
+    const mv = this.move;
+    if (!mv || this.over) return false;
+    const { e } = this;
+    const key = this.moveKey || (this.moveKey = Object.keys(BOSS_MOVES).find((k) => BOSS_MOVES[k] === mv));
+    if (mv.once && !this.phase) {
+      if (e.hp > e.maxHp * mv.once) return false;
+      this.phase = true;
+      if (mv.rage) e.rage = mv.rage;
+      if (mv.phase) {
+        e.status.burn = null; e.status.poison = null;
+        this.freezeLeft.e = 0;
+        if (e.guardOn) { e.guardUp = true; e.vuln = 0; }
+        this.moveWait = mv.every;
+      }
+      events.push({ type: 'move', who: 'e', key, snap: this.snap() });
+      return !!mv.phase; // nổi giận thì đánh luôn, nhập ma thì mất một lần ra tay
+    }
+    if (mv.once && !mv.phase) return false;
+    if (--this.moveWait > 0) return false;
+    this.moveWait = mv.every;
+    const id = mv.phase ? DEMON_MOVES[Math.floor(this.rng() * DEMON_MOVES.length)] : key;
+    const m = BOSS_MOVES[id];
+    const p = this.p;
+    const ev = { type: 'move', who: 'e', key: id };
+    if (m.heal) {
+      const real = Math.min(e.maxHp - e.hp, Math.round(e.maxHp * m.heal * (e.status.burn ? 0.5 : 1)));
+      e.hp += real;
+      ev.healed = real;
+    }
+    if (m.dodge) e.status.dodge = m.dodge;
+    if (m.armor) { ev.armorGain = Math.round(e.maxHp * m.armor); e.armor = Math.max(e.armor, ev.armorGain); }
+    if (m.poison) p.status.poison = { dmg: Math.max(1, Math.round(e.atk * m.poison[0] * elementMult(e.element, p.element))), turns: m.poison[1] };
+    if (m.mirror) { e.mirror = m.mirror; e.reflect = m.reflect; }
+    if (m.drain) {
+      const d = Math.min(p.energy, m.drain);
+      p.energy -= d;
+      e.energy = Math.min(e.maxEnergy, e.energy + d);
+      ev.drained = d;
+    }
+    if (m.shatter) { ev.shattered = p.armor; p.armor = 0; p.thorn = 0; }
+    const free = [];
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { const t = this.grid[r][c]; if (!t.lock && !t.bomb && !t.sp) free.push([r, c]); }
+    for (let i = free.length - 1; i > 0; i--) { const j = Math.floor(this.rng() * (i + 1)); [free[i], free[j]] = [free[j], free[i]]; }
+    if (m.lock) {
+      const picked = free.slice(0, m.lock).map(([r, c]) => this.grid[r][c]);
+      for (const t of picked) { t.lock = m.turns; if (m.ice) t.ice = true; }
+      // luôn chừa lại vài nước đi được
+      while (picked.length && findMoves(this.grid).length < 3) { const t = picked.pop(); delete t.lock; delete t.ice; }
+    }
+    if (m.bomb && free.length) { const [r, c] = free[0]; this.grid[r][c].bomb = m.bomb; ev.cell = [r, c]; }
+    if (m.steal) {
+      const cells = free.filter(([r, c]) => this.grid[r][c].type === 'dao').slice(0, m.steal);
+      ev.from = cells;
+      ev.retyped = retype(this.grid, cells, this.rng, TILE_TYPES);
+      if (findMoves(this.grid).length === 0) shuffleGrid(this.grid, this.rng, TILE_TYPES);
+      ev.types = Object.fromEntries(this.grid.flat().map((t) => [t.id, t.type]));
+      Object.assign(ev, this.damage('e', e.atk * STRIKE_MULT * m.stealDmg * Math.max(1, cells.length), { source: 'skill', noDodge: true }));
+    }
+    ev.marks = this.marks();
+    ev.snap = this.snap();
+    events.push(ev);
+    this.checkOver(events);
+    return true;
+  }
+
   // ---- Tuyệt chiêu ----
   canUseSkill(skillId) {
     const f = this.fighter(this.turn);
-    const sk = SKILLS[skillId];
+    const sk = this.sk(f, skillId);
     if (this.over || !sk || !f.skills.includes(skillId) || f.energy < sk.cost) return false;
     // Thanh hành động: ta dùng chiêu lúc nào cũng được, miễn đủ linh khí và không bị đóng băng
     return this.mode === 'gauge' ? !this.isFrozen(this.turn) : !this.flags.skill;
@@ -467,7 +643,7 @@ export class Battle {
     const who = this.turn;
     const a = this.fighter(who);
     const t = this.fighter(this.other(who));
-    const sk = SKILLS[skillId];
+    const sk = this.sk(a, skillId);
     a.energy -= sk.cost;
     this.flags.skill = true;
     if (who === 'p') this.stats.skills++; else this.stats.eSkills++;
@@ -485,9 +661,9 @@ export class Battle {
       if (t.guardUp) { fx.broke = true; if (who === 'p') this.stats.breaks++; }
       t.guardUp = false;
       t.guardBack = GUARD_BACK[this.mode] || GUARD_BACK.turn;
-      t.vuln = VULN_ACTS[this.mode] || VULN_ACTS.turn;
+      t.vuln = (VULN_ACTS[this.mode] || VULN_ACTS.turn) + (sk.vulnPlus || 0);
     }
-    if (sk.dmg && !missed) Object.assign(fx, this.damage(who, a.atk * sk.dmg * rm, { source: 'skill', pierce: !!sk.pierce, noDodge: true, ignoreGuard: !!sk.doan }));
+    if (sk.dmg && !missed) Object.assign(fx, this.damage(who, a.atk * sk.dmg * rm, { source: 'skill', pierce: !!sk.pierce, noDodge: true, ignoreGuard: !!sk.doan, critPlus: sk.critPlus || 0 }));
     if (missed) { /* trượt: bỏ qua hiệu ứng lên địch */ } else if (sk.dot) {
       t.status[sk.dot.kind] = { dmg: Math.max(1, Math.round(a.atk * sk.dot.mult * rm * elementMult(a.element, t.element))), turns: sk.dot.turns };
     }
@@ -517,11 +693,16 @@ export class Battle {
       a.energy = Math.min(a.maxEnergy, a.energy + d);
       fx.drained = d;
     }
-    if (sk.heal) {
-      const real = Math.min(a.maxHp - a.hp, Math.round(a.vit * sk.heal));
+    // hồi máu: chiêu hồi máu, hoặc hút lại một phần sát thương vừa gây ra (nhánh Huyết Đao)
+    const heal = (sk.heal ? Math.round(a.vit * sk.heal) : 0) + (sk.leech && !missed ? Math.round((fx.amount || 0) * sk.leech) : 0);
+    if (heal > 0) {
+      const real = Math.min(a.maxHp - a.hp, heal);
       a.hp += real;
       fx.healed = real;
     }
+    if (sk.refund && !missed) a.energy = Math.min(a.maxEnergy, a.energy + sk.refund);
+    if (sk.gainMorale) a.morale = Math.min(MAX_MORALE, a.morale + sk.gainMorale);
+    if (sk.thorn) a.thorn = sk.thorn;
     if (sk.armor) {
       const before = a.armor;
       a.armor = Math.min(Math.round(a.vit * 0.6), a.armor + Math.round(a.vit * sk.armor));
@@ -564,8 +745,8 @@ export class Battle {
   cutReserve(a, t) {
     // để dành từ sớm (CUT_SAVE lần ra tay trước khi địch vận công) thì mới kịp gom đủ linh khí
     if (!t.chargeOn || !(t.charging > 0 || t.chargeNext <= CUT_SAVE[this.mode])) return 0;
-    const cuts = a.skills.filter((id) => SKILLS[id].cut);
-    return cuts.length ? Math.min(...cuts.map((id) => SKILLS[id].cost)) : 0;
+    const cuts = a.skills.filter((id) => this.sk(a, id).cut);
+    return cuts.length ? Math.min(...cuts.map((id) => this.sk(a, id).cost)) : 0;
   }
 
   // Chiêu cấp bách: cắt ngang vận công, giải bỏng/độc, cứu máu. Không có thì null.
@@ -575,7 +756,7 @@ export class Battle {
     const t = this.fighter(this.other(who));
     const usable = a.skills.filter((id) => this.canUseSkill(id));
     if (!usable.length) return null;
-    const S = (id) => SKILLS[id];
+    const S = (id) => this.sk(a, id);
     // địch đang vận công: cắt ngang. Chiêu vừa cắt vừa phá được cương khí thì ưu tiên, rồi tới chiêu mạnh nhất
     if (t.charging > 0) {
       const cuts = usable.filter((id) => S(id).cut);
@@ -610,7 +791,7 @@ export class Battle {
     const t = this.fighter(this.other(who));
     const usable = a.skills.filter((id) => this.canUseSkill(id));
     if (!usable.length) return null;
-    const S = (id) => SKILLS[id];
+    const S = (id) => this.sk(a, id);
     const urgent = this.aiUrgentSkill();
     if (urgent) return urgent;
     if (a.smart >= 2) {
@@ -633,11 +814,13 @@ export class Battle {
     }
     if (a.smart >= 2) {
       // Đối thủ sắp xung trận hoặc đủ linh khí ra chiêu lớn: đóng băng / làm tê liệt để cắt lượt
-      const tMax = t.skills.length ? Math.max(...t.skills.map((id) => S(id).cost)) : 999;
+      const tMax = t.skills.length ? Math.max(...t.skills.map((id) => this.sk(t, id).cost)) : 999;
       const lock = usable.find((id) => S(id).freeze && can(id));
       if (lock && !t.chargeOn && !this.isFrozen(this.other(who)) && (t.morale >= MAX_MORALE - 1 || t.energy >= tMax)) return lock;
     }
-    const offensive = usable.filter((id) => !S(id).heal && !S(id).armor && !(S(id).dodge && a.status.dodge > 0) && can(id)
+    // chiêu hồi máu, dựng giáp không tính là đòn đánh; Hồi Xuân nhánh Thủy Kiếm chỉ dùng để đánh khi máu cũng đã hụt
+    const help = (k) => (k.heal && (!k.dmg || a.hp > a.maxHp * 0.85)) || (k.armor && !k.dmg);
+    const offensive = usable.filter((id) => !help(S(id)) && !(S(id).dodge && a.status.dodge > 0) && can(id)
       && !(a.smart >= 2 && S(id).dot && !S(id).dmg && t.status[S(id).dot.kind])); // đang bỏng thì khỏi đốt thêm
     if (!offensive.length) {
       // chỉ có chiêu hồi máu, dựng giáp (Thủy): linh khí đầy mà máu đã hụt thì dùng cho khỏi phí
@@ -648,6 +831,7 @@ export class Battle {
     const best = offensive.sort((x, y) => S(y).cost - S(x).cost)[0];
     const maxCost = Math.max(...a.skills.map((id) => S(id).cost));
     const killShot = S(best).dmg && a.atk * S(best).dmg * 0.7 >= t.hp + t.armor;
+    if (t.mirror > 0 && !killShot) return null; // đang có gương nước: đợi tan rồi hãy đánh
     // trận sắp ngã ngũ (một bên còn ít máu) thì chiêu lớn không kịp tích: dùng ngay chiêu đang có
     const hurry = t.hp < t.maxHp * 0.3 || a.hp < a.maxHp * 0.3;
     const full = a.energy >= a.maxEnergy - 1e-9;
@@ -663,7 +847,7 @@ export class Battle {
   aiWeights(who) {
     const a = this.fighter(who);
     const t = this.fighter(this.other(who));
-    const maxCost = a.skills.length ? Math.max(...a.skills.map((id) => SKILLS[id].cost)) : 99;
+    const maxCost = a.skills.length ? Math.max(...a.skills.map((id) => this.sk(a, id).cost)) : 99;
     const w = {
       dao: a.morale >= MAX_MORALE ? 6 : 3,
       trong: a.morale < MAX_MORALE ? 1.5 : 0.1,
@@ -678,6 +862,7 @@ export class Battle {
     if (t.guardOn && t.guardUp) { w.dao *= 0.45; if (a.energy < a.maxEnergy) w.phu *= 1.6; }
     if (a.energy < this.cutReserve(a, t)) w.phu *= t.charging > 0 ? 1.8 : 1.4;
     if (t.guardOn && !t.guardUp && t.vuln > 0) w.dao *= 1.3;
+    if (t.mirror > 0) w.dao *= 0.5;
     const pf = who === 'p' && this.pref;
     if (pf && pf.order) {
       // thứ tự tự đặt: ô đứng đầu nặng nhất. Vẫn giữ vài phản xạ: hào khí đầy thì thôi ăn rượu, linh khí đầy thì thôi ăn phù, đầy máu thì thôi ăn sâm
@@ -748,6 +933,29 @@ export class Battle {
     return worst;
   }
 
+  // Trận chủ tướng: gỡ bùa sắp nổ là việc gấp nhất, gỡ lưới, băng cũng có ích
+  markScore(m, groups) {
+    let score = 0;
+    const at = (r, c) => { // ô nằm ở (r, c) sau khi đổi chỗ
+      const [y, x] = r === m.a[0] && c === m.a[1] ? m.b : r === m.b[0] && c === m.b[1] ? m.a : [r, c];
+      return this.grid[y] && this.grid[y][x];
+    };
+    for (const g of groups || []) for (const [r, c] of g.cells) {
+      const t = at(r, c);
+      if (t && t.bomb) score += t.bomb <= 2 ? 80 : 14;
+      for (const [y, x] of [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]]) { const q = at(y, x); if (q && q.lock) score += 0.5; }
+    }
+    return score;
+  }
+  // Nước ăn được ô có bùa sắp nổ; không có thì null (nút Tự đánh ưu tiên nước này)
+  aiDefuse() {
+    if (!this.move || !this.grid.some((row) => row.some((t) => t.bomb && t.bomb <= 2))) return null;
+    let best = null;
+    let bestScore = 60;
+    for (const m of findMoves(this.grid)) { const sc = this.markScore(m, m.groups); if (sc > bestScore) { bestScore = sc; best = m; } }
+    return best;
+  }
+
   aiChooseMove() {
     const who = this.turn;
     const a = this.fighter(who);
@@ -763,7 +971,7 @@ export class Battle {
       else {
         const pv = previewMove(this.grid, m.a, m.b);
         const r = this.aiScore(who, pv.steps);
-        score = r.score;
+        score = r.score + (this.move && who === 'p' ? this.markScore(m, pv.steps[0]) : 0);
         // nhìn thêm nước đáp: ta được thêm lượt thì cộng nước kế của ta, không thì trừ mối nguy của đối thủ
         if (smart >= 2 && this.mode === 'turn') {
           if (r.extra) {

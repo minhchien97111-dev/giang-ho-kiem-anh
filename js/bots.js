@@ -2,7 +2,7 @@
 // Họ không đánh người chơi: chỉ đi lại, tự đánh quái, lên cấp, cường hoá đồ, nói vài câu cho bản đồ sinh động.
 // Tệp này chỉ có luật (không vẽ, không đụng DOM): danh sách cố định theo vùng, tiến độ lưu trong S.bots,
 // luật lên cấp và cường hoá (dùng đúng tỉ lệ cường hoá của người chơi). Đi lại, đánh quái, vẽ nằm ở exploreBots.js.
-import { territoryBand, xpToNext, ENH_RATE, enhFloor, MAX_ENH, MAX_LEVEL, SLOTS, SLOT_NAMES } from './data.js';
+import { territoryBand, isHard, xpToNext, ENH_RATE, enhFloor, MAX_ENH, MAX_LEVEL, SLOTS, SLOT_NAMES } from './data.js';
 import { HK } from './art/hk.js';
 
 export const BOTS_PER_MAP = 5;
@@ -55,7 +55,7 @@ export function botRoster(tIndex) {
   }
   return out;
 }
-export const botLevelCap = (tIndex) => Math.min(MAX_LEVEL, territoryBand(tIndex)[1] + OVER_BAND);
+export const botLevelCap = (tIndex) => Math.min(isHard(tIndex) ? Infinity : MAX_LEVEL, territoryBand(tIndex)[1] + OVER_BAND);
 
 // Tiến độ đã lưu của một người máy (lần đầu thì lấy từ danh sách); sửa lại nếu save hỏng
 export function botState(S, b) {

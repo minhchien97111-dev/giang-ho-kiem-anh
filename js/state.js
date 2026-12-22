@@ -1,17 +1,21 @@
 // Trạng thái người chơi: tạo nhân vật, chỉ số, trang bị, phần thưởng. Không đụng DOM.
 import {
-  SAVE_VERSION, CLASSES, BASE_CRIT, ITEMS, SKILL_UNLOCK_LEVELS, MAX_LEVEL, HERO_MAX_LEVEL, MAX_CONSUMABLE, TERRITORIES, stoneGrade,
+  SAVE_VERSION, CLASSES, BASE_CRIT, ITEMS, SKILL_UNLOCK_LEVELS, MAX_LEVEL, HERO_MAX_LEVEL, MAX_CONSUMABLE, TERRITORIES, ZONES, stoneGrade,
   MAX_ENH, MAX_STONE, ENH_SLOTS, ENH_STONES, CHARMS, MERGE_N, MERGE_RATE, SLOTS, ATTRS, POINTS_PER_LEVEL, CRIT_CAP, GEAR_LEVELS, isGear,
   RARITY, CRAFT_ODDS, DROP_ODDS, CHAMP_DROP_ODDS, SET_ODDS, SETS, SET_KEYS, MAT_KEYS, MAT_GRADES, craftCost, dismantleGain, rollRarity,
   xpToNext, statsForLevel, titleFor, enhStats, enhCoins, enhChance, stoneWorth, enhFloor, protectTier, transferTier, stoneFor, mergeCoins, chestReward,
   GEAR_MAIN, SUB_KEYS, rollGear, midGear, lineRange, enhLine, refGear, combatPower,
-  LADDER_SIZE, LADDER_REACH, ladderReward, towerReward, dropTier,
+  LADDER_SIZE, LADDER_REACH, ladderReward, towerReward, dropTier, rerollCost, rollSub,
 } from './data.js';
+import { skillTable, passiveOf, cleanTalents, talentAt, TALENT_LEVELS } from './talents.js';
+import { petSpec, petGain, cleanPet, petUnlocked, petLevel } from './pets.js';
 import { makeRng } from './rng.js';
 
 const NO_ATTR = () => ({ cl: 0, nl: 0, tp: 0, tl: 0 });
 const NO_MATS = () => Object.fromEntries(MAT_KEYS.map((k) => [k, new Array(MAT_GRADES + 1).fill(0)]));
 const emptyEquip = () => Object.fromEntries(SLOTS.map((k) => [k, null]));
+
+export const QUICK_MAX = 100; // số lượt Hạ nhanh tối đa (hồi 1 lượt mỗi phút, xem idle.js)
 
 export function newGame(name, classId, look = 0) {
   const equip = emptyEquip();
@@ -47,17 +51,23 @@ export function newGame(name, classId, look = 0) {
     sold: [],                         // 5 món bán gần nhất để mua lại ở Chợ: [{ g: món, p: giá đã bán }], mới nhất trước
     // champs: quái tinh anh đã hạ; crits: đòn chí mạng; maxCombo: liên hoàn dài nhất (số đợt ăn); bigGroup: bộ to nhất; bestQ: phẩm đồ chế tốt nhất
     stats: { battles: 0, wins: 0, champs: 0, crits: 0, maxCombo: 0, bigGroup: 0, bestQ: -1 },
-    settings: { haptics: true, fast2: false },
+    talents: {},                      // nhánh kỹ năng đã chọn: { 15: 'a'|'b', 30…, 50…, 75… } (talents.js)
+    pet: { on: null, xp: {} },        // linh thú đang mang và điểm thân mật từng con (pets.js)
+    tinh: 0,                          // Ma Tinh (rơi ở Ác mộng): chế và tẩy luyện đồ cấp 110, 120
+    quick: { n: QUICK_MAX, at: 0 },   // lượt Hạ nhanh còn lại lúc `at` (idle.js)
+    settings: { haptics: true, fast2: false, hint: false }, // hint: đã biết cách đi trên bản đồ, khỏi nhắc nữa
   };
 }
 
 export function conqueredCount(s) {
   return TERRITORIES.filter((t) => (s.progress[t.id] || 0) >= 3).length;
 }
+// Số vùng Ác mộng đã dẹp yên
+export const hardCount = (s) => ZONES.filter((t) => t.hard && (s.progress[t.id] || 0) >= 3).length;
 
 export function isTerritoryUnlocked(s, index) {
   if (index === 0) return true;
-  return (s.progress[TERRITORIES[index - 1].id] || 0) >= 3;
+  return (s.progress[ZONES[index - 1].id] || 0) >= 3; // vùng Ác mộng đầu tiên mở khi dẹp xong Thiên Ma Điện
 }
 
 export function unlockedSkills(s) {
@@ -128,13 +138,14 @@ export function totalStats(s) {
   const title = titleFor(conqueredCount(s)).bonus;
   const attr = attrTotals(s, eq);
   const sb = setBonus(s);
+  const ps = passiveOf(s); // nội tại của hệ và nhánh kỹ năng
   if (sb.mainP) attr[c.main] = Math.round(attr[c.main] * (1 + sb.mainP));
   const st = {
     hp: base.hp + eq.hp + (title.hp || 0),
     atk: base.atk + eq.atk + (title.atk || 0),
     def: base.def + eq.def + (title.def || 0),
     acc: base.acc, eva: base.eva,
-    crit: BASE_CRIT + (c.passive.crit || 0) + eq.crit + sb.crit,
+    crit: BASE_CRIT + (ps.crit || 0) + eq.crit + sb.crit,
   };
   for (const [k, fx] of Object.entries(c.per)) for (const [stat, v] of Object.entries(fx)) st[stat] += attr[k] * v;
   st.atk *= 1 + sb.atkP;
@@ -143,14 +154,16 @@ export function totalStats(s) {
   for (const [k, m] of Object.entries(c.mult || {})) st[k] *= m; // hệ số riêng của hệ (data.js CLASSES.mult)
   for (const k of ['hp', 'atk', 'def', 'acc', 'eva']) st[k] = Math.round(st[k]);
   // chí mạng vượt trần không phí: mỗi 1% dư thành 1% sát thương chí mạng (Lôi về cuối game)
-  st.critDmg = Math.max(0, Math.round((st.crit - CRIT_CAP) * 1000) / 1000);
+  st.critDmg = Math.max(0, Math.round((st.crit - CRIT_CAP) * 1000) / 1000) + (ps.critDmg || 0);
   st.crit = Math.min(CRIT_CAP, Math.round(st.crit * 1000) / 1000);
   return { ...st, attr, coinMult: 1, xpMult: 1 };
 }
 
 // Lực chiến của nhân vật (xem combatPower). Qua cấp 100 vẫn so với quân địch cấp 100 (nội dung dừng ở 100),
 // nên hằng số giảm sát thương tính theo cấp 100: lên cấp luôn làm Lực chiến tăng.
-export const powerOf = (s) => combatPower(totalStats(s), Math.min(s.level, MAX_LEVEL));
+// Nhánh kỹ năng và linh thú không nằm trong chỉ số nên nhân thêm phần đo được: mỗi nhánh đã chọn 3,5%, linh thú 10% và 0,5% mỗi cấp thân mật.
+const growPower = (s) => (1 + 0.035 * TALENT_LEVELS.filter((lv) => talentAt(s, lv)).length) * (s.pet && s.pet.on && petUnlocked(s, s.pet.on) ? 1.095 + 0.005 * petLevel(s, s.pet.on) : 1);
+export const powerOf = (s) => Math.round(combatPower(totalStats(s), Math.min(s.level, MAX_LEVEL)) * growPower(s));
 // Mức cường hoá của nhân vật mẫu theo cấp (người chơi chăm cường hoá vừa phải)
 export const refPlus = (level) => Math.min(MAX_ENH, Math.floor(level / 8) + 1);
 // Nhân vật mẫu cùng hệ để tính Lực chiến đề nghị: đúng cấp, cộng điểm nhanh, đủ 6 món bậc cao nhất mặc được,
@@ -172,7 +185,7 @@ export function playerSpec(s) {
   return {
     name: s.name, element: c.element, level: s.level,
     hp: t.hp, atk: t.atk, def: t.def, acc: t.acc, eva: t.eva, crit: t.crit, critDmg: t.critDmg, energy: 0,
-    skills: unlockedSkills(s), passive: c.passive, smart: 2, // nút Tự đánh của ta cũng tính trước như quân khôn
+    skills: unlockedSkills(s), table: skillTable(s), passive: passiveOf(s), pet: petSpec(s), smart: 2, // nút Tự đánh của ta cũng tính trước như quân khôn
   };
 }
 
@@ -245,12 +258,12 @@ export function recordKill(s, enemy, grade) {
 }
 
 export function mapState(s, tIndex) {
-  const id = TERRITORIES[tIndex].id;
+  const id = ZONES[tIndex].id;
   if (!s.maps[id]) s.maps[id] = { gate: false, chests: [] };
   return s.maps[id];
 }
 export function isConquered(s, tIndex) {
-  return (s.progress[TERRITORIES[tIndex].id] || 0) >= 3;
+  return (s.progress[ZONES[tIndex].id] || 0) >= 3;
 }
 
 // Mở rương trên bản đồ, trả về phần thưởng đã nhận (null nếu đã mở)
@@ -290,12 +303,14 @@ export function applyBattleResult(s, battle, ctx, rng) {
       for (let i = 0; i < n; i++) { const k = MAT_KEYS[Math.floor(rng() * MAT_KEYS.length)]; got[k] = (got[k] || 0) + 1; }
       r.mats = MAT_KEYS.filter((k) => got[k]).map((k) => ({ k, grade: md.grade, n: got[k] }));
     }
+    const mt = ctx.kind === 'campaign' ? ctx.enemy.reward.tinh : null; // Ma Tinh: chỉ ở Ác mộng
+    if (mt && rng() < mt.chance) r.tinh = mt.min + Math.floor(rng() * (mt.max - mt.min + 1));
     const gd = ctx.kind === 'campaign' ? ctx.enemy.reward.gear : null;
     if (gd && rng() < gd.chance) r.gearDrop = { id: `${SLOTS[Math.floor(rng() * SLOTS.length)]}_${gd.tier}`, q: rollRarity(ctx.enemy.champ ? CHAMP_DROP_ODDS : DROP_ODDS, rng) };
   }
   // Thua hay rút lui đều không nhận gì: tiền và kinh nghiệm nhặt trong trận cũng mất
   if (ctx.kind === 'arena') {
-    if (win) { r.coins += ctx.stake * 2; s.arena.wins++; }
+    if (win) { r.coins += ctx.stake + (ctx.prize ?? ctx.stake); s.arena.wins++; } // trả lại tiền cược cộng tiền thắng (prize: theo sức đối thủ)
     else s.arena.losses++;
   }
   // Thông Thiên Tháp: lần đầu vượt tầng nhận thưởng của tầng (bạc, đá, nguyên liệu, Tháp chủ rơi một món đồ)
@@ -325,10 +340,11 @@ export function applyBattleResult(s, battle, ctx, rng) {
   s.coins += r.coins;
   if (r.stones) addStones(s, r.stones.grade, r.stones.n);
   for (const m of r.mats || []) addMats(s, m.k, m.grade, m.n);
+  if (r.tinh) s.tinh = (s.tinh || 0) + r.tinh;
   if (r.gearDrop) r.gear = gainGear(s, r.gearDrop.id, 0, r.gearDrop.q, null, rng);
   r.levelUps = addXp(s, r.xp);
   if (ctx.kind === 'campaign' && win) {
-    const terr = TERRITORIES[ctx.tIndex];
+    const terr = ZONES[ctx.tIndex];
     const done = s.progress[terr.id] || 0;
     const rank = ctx.rank || ctx.enemy.rank;
     if (rank === 'elite') {
@@ -345,6 +361,8 @@ export function applyBattleResult(s, battle, ctx, rng) {
   // Yêu thú phổ: quái trên bản đồ (mọi loại, kể cả phó tướng, chủ tướng) và quân giữ tháp
   if (win && ctx.kind === 'campaign') recordKill(s, ctx.enemy, stoneGrade(ctx.tIndex | 0));
   if (win && ctx.kind === 'tower' && ctx.floor) recordKill(s, ctx.enemy, towerReward(ctx.floor).stones.grade);
+  // linh thú đi cùng thân thêm: trận thường 1, quái mạnh 3 (hạ nhanh thì không tính)
+  if (win && !ctx.quick) { const n = petGain(s, ctx.enemy.strong ? 3 : 1); if (n) r.petUp = n; }
   s.stats.battles++;
   if (win) s.stats.wins++;
   if (win && ctx.enemy.champ) s.stats.champs = (s.stats.champs || 0) + 1;
@@ -446,13 +464,14 @@ export function removeGear(s, us, mode = 'sell') {
   }
   if (mode === 'dis' && picked.length === 1 && !dismantleGain(picked[0])) return { ok: false, reason: 'Đồ cấp 1 không phân rã được, hãy bán' };
   if (!picked.length) return { ok: false, reason: 'Không có món nào' };
-  const undo = { items: picked.map((g) => ({ g, index: s.gear.indexOf(g) })), coins: 0, mats: [], soldBefore: (s.sold || []).slice() };
-  const out = { ok: true, sold: [], dis: [], coins: 0, mats: [], undo };
+  const undo = { items: picked.map((g) => ({ g, index: s.gear.indexOf(g) })), coins: 0, mats: [], tinh: 0, soldBefore: (s.sold || []).slice() };
+  const out = { ok: true, sold: [], dis: [], coins: 0, mats: [], tinh: 0, undo };
   const mats = {};
   for (const g of picked) {
     const gain = mode === 'dis' ? dismantleGain(g) : null;
     if (gain) {
       for (const k of gain.mats) { addMats(s, k, gain.grade, gain.n); const key = `${k}:${gain.grade}`; mats[key] = (mats[key] || 0) + gain.n; }
+      if (gain.tinh) { s.tinh = (s.tinh || 0) + gain.tinh; out.tinh += gain.tinh; }
       out.dis.push(g);
     } else {
       const p = sellPrice(g);
@@ -466,6 +485,7 @@ export function removeGear(s, us, mode = 'sell') {
   out.mats = Object.entries(mats).map(([key, n]) => { const [k, grade] = key.split(':'); return { k, grade: +grade, n }; });
   undo.coins = out.coins;
   undo.mats = out.mats;
+  undo.tinh = out.tinh;
   s.updated = Date.now();
   return out;
 }
@@ -474,10 +494,11 @@ export function removeGear(s, us, mode = 'sell') {
 export function undoRemove(s, undo) {
   if (!undo || !undo.items) return { ok: false, reason: 'Không còn gì để hoàn tác' };
   if (s.coins < undo.coins) return { ok: false, reason: 'Bạc nhận được đã tiêu mất, không hoàn tác được' };
-  if (undo.mats.some((m) => (s.mats[m.k]?.[m.grade] || 0) < m.n)) return { ok: false, reason: 'Nguyên liệu nhận được đã dùng mất, không hoàn tác được' };
+  if (undo.mats.some((m) => (s.mats[m.k]?.[m.grade] || 0) < m.n) || (s.tinh || 0) < (undo.tinh || 0)) return { ok: false, reason: 'Nguyên liệu nhận được đã dùng mất, không hoàn tác được' };
   if (undo.items.some(({ g }) => findGear(s, g.u))) return { ok: false, reason: 'Đã hoàn tác rồi' };
   s.coins -= undo.coins;
   for (const m of undo.mats) s.mats[m.k][m.grade] -= m.n;
+  s.tinh = (s.tinh || 0) - (undo.tinh || 0);
   for (const { g, index } of [...undo.items].sort((a, b) => a.index - b.index)) s.gear.splice(Math.min(Math.max(0, index), s.gear.length), 0, g);
   const back = new Set(undo.items.map(({ g }) => g));
   s.sold = (undo.soldBefore || []).filter((e) => !back.has(e.g)).slice(0, SOLD_KEEP);
@@ -546,8 +567,9 @@ export const totalMats = (s) => MAT_KEYS.reduce((a, k) => a + s.mats[k].reduce((
 export function craftCheck(s, slot, t) {
   if (!SLOTS.includes(slot) || !(t >= 1 && t < GEAR_LEVELS.length)) return { ok: false, reason: 'Không chế được món này' };
   const c = craftCost(slot, t);
-  const out = { ...c, ok: true, have: c.mats.map((k) => s.mats[k][t] || 0) };
+  const out = { ...c, ok: true, have: c.mats.map((k) => s.mats[k][c.grade] || 0), haveTinh: s.tinh || 0 };
   if (out.have.some((n) => n < c.n)) return { ...out, ok: false, reason: 'Thiếu nguyên liệu' };
+  if (out.haveTinh < c.tinh) return { ...out, ok: false, reason: 'Thiếu Ma Tinh (rơi ở Ác mộng)' };
   if (s.coins < c.coins) return { ...out, ok: false, reason: 'Không đủ bạc' };
   return out;
 }
@@ -555,7 +577,8 @@ export function craftCheck(s, slot, t) {
 export function craft(s, slot, t, rng) {
   const c = craftCheck(s, slot, t);
   if (!c.ok) return c;
-  for (const k of c.mats) s.mats[k][t] -= c.n;
+  for (const k of c.mats) s.mats[k][c.grade] -= c.n;
+  s.tinh = (s.tinh || 0) - c.tinh;
   s.coins -= c.coins;
   const q = rollRarity(CRAFT_ODDS, rng);
   const set = rng() < SET_ODDS[q] ? SET_KEYS[Math.floor(rng() * SET_KEYS.length)] : null;
@@ -569,6 +592,47 @@ export function dismantle(s, u) {
   const gain = f ? dismantleGain(f.it) : null;
   const r = removeGear(s, [u], 'dis');
   return r.ok ? { ok: true, gain, undo: r.undo } : r;
+}
+
+// ---- Tẩy luyện: trả giá rồi quay lại các dòng phụ không khoá; xem xong mới chọn giữ dòng cũ hay lấy dòng mới ----
+// locks: vị trí các dòng giữ nguyên (dòng 0 là dòng chính, luôn giữ). Phải chừa ít nhất một dòng để quay.
+export function rerollCheck(s, u, locks = []) {
+  const f = findGear(s, u);
+  if (!f) return { ok: false, reason: 'Không có món này' };
+  const n = f.it.st.length;
+  if (n < 2) return { ok: false, reason: 'Món này chưa có dòng phụ (cần đồ từ cấp 30)' };
+  const lock = [...new Set(locks)].filter((i) => Number.isInteger(i) && i > 0 && i < n);
+  const c = rerollCost(f.it, lock.length);
+  const out = { ...c, ok: true, lock, lines: n, have: s.stones[c.grade] || 0, haveTinh: s.tinh || 0 };
+  if (lock.length >= n - 1) return { ...out, ok: false, reason: 'Hãy chừa ít nhất một dòng để tẩy' };
+  if (out.have < c.stones) return { ...out, ok: false, reason: `Thiếu đá ${c.grade}` };
+  if (out.haveTinh < c.tinh) return { ...out, ok: false, reason: 'Thiếu Ma Tinh (rơi ở Ác mộng)' };
+  if (s.coins < c.coins) return { ...out, ok: false, reason: 'Không đủ bạc' };
+  return out;
+}
+// Trả về { ok, lines: các dòng mới } — chưa thay vào món, gọi rerollTake nếu người chơi lấy
+export function reroll(s, u, locks, rng) {
+  const c = rerollCheck(s, u, locks);
+  if (!c.ok) return c;
+  s.stones[c.grade] -= c.stones;
+  s.tinh = (s.tinh || 0) - c.tinh;
+  s.coins -= c.coins;
+  s.updated = Date.now();
+  const g = findGear(s, u).it;
+  return { ok: true, lines: g.st.map((l, i) => (i === 0 || c.lock.includes(i) ? [...l] : rollSub(g.id, g.q || 0, rng))) };
+}
+export function rerollTake(s, u, lines) {
+  const f = findGear(s, u);
+  if (!f || !Array.isArray(lines) || lines.length !== f.it.st.length) return { ok: false, reason: 'Không có món này' };
+  f.it.st = lines.map((l) => [...l]);
+  s.updated = Date.now();
+  return { ok: true };
+}
+// Lực chiến nếu một món có các dòng khác (tính trên bản sao). Món trong túi thì tính như đang mặc
+export function powerWithLines(s, u, lines) {
+  const f = findGear(s, u);
+  if (!f) return powerOf(s);
+  return powerOf({ ...s, equip: { ...s.equip, [ITEMS[f.it.id].slot]: { ...f.it, st: lines } } });
 }
 
 // ---- Đá & bùa ----
@@ -837,17 +901,23 @@ export function sanitize(s) {
     out.maps[id] = { gate: !!m?.gate, chests: Array.isArray(m?.chests) ? m.chests.filter((n) => Number.isInteger(n)) : [] };
   }
   // Save bản cũ (3 trận mỗi vùng): đã thắng trận 2 thì coi như cổng trại đã mở
-  for (const t of TERRITORIES) {
+  for (const t of ZONES) {
     const p = out.progress[t.id] || 0;
     if (p >= 2 && !out.maps[t.id]) out.maps[t.id] = { gate: true, chests: [] };
     if (p === 2) out.progress[t.id] = 1;
   }
-  out.at = Number.isInteger(s.at) && s.at >= 0 && s.at < TERRITORIES.length ? s.at : 0;
+  out.at = Number.isInteger(s.at) && s.at >= 0 && s.at < ZONES.length ? s.at : 0;
+  if (!isTerritoryUnlocked(out, out.at)) out.at = 0;
   const cnt = (v) => Math.max(0, Math.floor(+v) || 0);
   out.arena = { wins: cnt(s.arena?.wins), losses: cnt(s.arena?.losses), seed: cnt(s.arena?.seed) || 1, free: s.arena?.free !== false };
   out.stats = { ...fresh.stats, ...s.stats };
   for (const k of Object.keys(fresh.stats)) out.stats[k] = Number.isFinite(+out.stats[k]) ? Math.floor(+out.stats[k]) : fresh.stats[k];
   out.settings = { ...fresh.settings, ...s.settings };
+  if (!s.settings || s.settings.hint === undefined) out.settings.hint = out.stats.battles > 5; // save cũ đã chơi quen thì khỏi nhắc cách đi
+  out.talents = cleanTalents(s.talents);
+  out.pet = cleanPet(s.pet);
+  out.tinh = cnt(s.tinh);
+  out.quick = s.quick && Number.isFinite(+s.quick.n) ? { n: Math.min(QUICK_MAX, cnt(s.quick.n)), at: cnt(s.quick.at) } : { ...fresh.quick };
   const rank = (v) => Math.max(1, Math.min(LADDER_SIZE + 1, Math.floor(+v) || LADDER_SIZE + 1));
   out.ladder = { rank: rank(s.ladder?.rank), best: rank(s.ladder?.best) };
   out.ladder.best = Math.min(out.ladder.best, out.ladder.rank);

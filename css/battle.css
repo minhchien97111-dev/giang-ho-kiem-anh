@@ -281,3 +281,30 @@
   .plate { --ava: 48px; height: 52px; } .pl-body { height: 48px; gap: 2px; } .bar { height: 12px; }
   .orb-btn b { font-size: 10px; margin-top: 2px; }
 }
+
+/* ===== v0.17: linh thú, ô thần, ô bị khoá, bùa đếm ngược ===== */
+.pet-actor { position: absolute; z-index: 2; transform: translate(-50%, -100%); pointer-events: none; filter: drop-shadow(0 5px 4px rgba(10, 4, 30, .45)); animation: petBob 2.2s ease-in-out infinite; }
+@keyframes petBob { 50% { translate: 0 -4px; } }
+.float.dmg.pet { font-size: 19px; }
+.st-mirror { background: #2a9ad8; color: #f0fcff; }
+.st-rage { background: #d8281e; color: #fff0e0; }
+
+.tile.sp-no::after, .tile.sp-quet::after { content: ""; position: absolute; inset: 1%; border-radius: 24%; pointer-events: none; box-shadow: inset 0 0 0 2px #ffe08a, 0 0 9px 2px rgba(255, 170, 60, .9); animation: spGlow 1.2s ease-in-out infinite; }
+.tile.sp-quet::after { box-shadow: inset 0 0 0 2px #fff6d0, 0 0 10px 3px rgba(255, 240, 150, .95); }
+@keyframes spGlow { 50% { opacity: .45; } }
+.sp-badge { position: absolute; z-index: 2; right: -3%; bottom: -3%; width: 48%; height: 48%; pointer-events: none; filter: drop-shadow(0 0 2px #1a0830) drop-shadow(0 1px 2px #1a0830); }
+.tmark { position: absolute; z-index: 3; inset: 0; pointer-events: none; animation: markIn .28s ease-out; }
+.tmark img { width: 100%; height: 100%; opacity: .92; }
+.tmark b { position: absolute; right: 2%; bottom: 0; min-width: 15px; padding: 0 3px; border-radius: 999px; background: #1c4a86; color: #fff; font-size: 11px; line-height: 15px; text-align: center; box-shadow: 0 0 0 1px #0a1c3c; }
+.tile[data-mark^="luoi"] .ti { filter: brightness(.55) saturate(.6); }
+.tile[data-mark^="bang"] .ti { filter: brightness(.85) saturate(.8); }
+.tmark.luoi img { filter: drop-shadow(0 0 1px #2a1808) brightness(1.25); }
+.tmark.luoi b { background: #6a4a1e; box-shadow: 0 0 0 1px #2a1808; }
+.tmark.phan_hoa b { min-width: 19px; font-size: 14px; line-height: 19px; background: #c8201e; box-shadow: 0 0 0 1.5px #3a0408; }
+.tmark.phan_hoa { animation: markIn .28s ease-out, bombPulse 1s ease-in-out infinite; }
+@keyframes bombPulse { 50% { scale: 1.1; } }
+.tmark.bang_khoa img { opacity: .5; }
+.tmark.phan_hoa { border-radius: 24%; box-shadow: inset 0 0 0 2px #ff5a3a, 0 0 10px 2px rgba(255, 60, 30, .85); }
+.tmark.phan_hoa img { position: absolute; left: -6%; top: -6%; width: 62%; height: 62%; opacity: 1; }
+.tmark.phan_hoa.last { animation-duration: .28s, .4s; }
+@keyframes markIn { from { transform: scale(1.7); opacity: 0; } }

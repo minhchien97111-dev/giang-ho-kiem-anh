@@ -23,6 +23,15 @@ export function fmt(n) {
   return Math.round(n).toLocaleString('vi-VN');
 }
 
+// Số tiền ở góc màn hình: từ một triệu trở lên thì rút gọn (1,23tr; 4,5tỉ), luôn làm tròn xuống để không tưởng mình đủ tiền
+export function fmtShort(n) {
+  if (n < 1e6) return fmt(n);
+  const [d, u] = n >= 1e9 ? [1e9, 'tỉ'] : [1e6, 'tr'];
+  const v = n / d;
+  const k = v >= 100 ? 1 : v >= 10 ? 10 : 100;
+  return `${(Math.floor(v * k) / k).toLocaleString('vi-VN')}${u}`;
+}
+
 export function icon(svgString, cls = 'ico') {
   return h('span', { class: cls, html: svgString });
 }
