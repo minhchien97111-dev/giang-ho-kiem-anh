@@ -89,6 +89,7 @@ export function farmLoot(f) {
   if (st.length) out.push(`Đá: ${st.map((g) => `${fmt(f.stones[g])}×cấp ${g}`).join(', ')}`);
   if (f.mats) out.push(`Nguyên liệu ${fmt(f.mats)}`);
   if (f.gear) out.push(`Đồ ${fmt(f.gear)}`);
+  if (f.potions) out.push(`Mua ${fmt(f.potions)} thuốc (−${fmt(f.spent)} tiền)`);
   if (f.egg) out.push(`Trứng ${fmt(f.egg)}`);
   if (f.dan) out.push(`Linh Đan ${fmt(f.dan)}`);
   if (f.hon) out.push(`Thú Hồn ${fmt(f.hon)}`);

@@ -25,7 +25,7 @@ import { PETS, PET_IDS, EGGS, EGG_KEYS, petUnlocked, setPet, canHatch, eggCount 
 import { petPanel } from './petView.js';
 import { moveOf } from './moves.js';
 import { quickLeft, canQuick, quickFight, idleReward, claimIdle, IDLE_MIN } from './idle.js';
-import { farmCfg, saveFarmCfg, setWake, onWakeFail, FARM_LOSS_STOP } from './farm.js';
+import { farmCfg, saveFarmCfg, setWake, onWakeFail, autoPotion, FARM_LOSS_STOP, BUY_KEEP } from './farm.js';
 import {
   ACHIEVEMENTS, ACH_GROUPS, achProgress, checkAchievements, achClaimable, claimAchievement,
   bestiaryCatalog, beastProgress, beastPending, claimBeast, bestiaryClaimable, claimAll,
@@ -41,7 +41,7 @@ import { startBattle } from './battleView.js';
 import { BUILD } from './version.js';
 import { startUpdateCheck } from './update.js';
 import { redeemCode } from './giftcode.js';
-import { newSession, startExplore, tallyFarm } from './explore.js';
+import { newSession, startExplore, tallyFarm, farmLoot } from './explore.js';
 import { THEMES, LEVEL_W } from './level.js';
 import { preloadTheme } from './art/backdrops.js';
 import { paintTitle } from './art/scenery.js';
@@ -122,6 +122,7 @@ function saveBar(ok) {
 // Game vừa được mở ở cửa sổ khác: cửa sổ này thôi lưu, che lại để không đánh uổng công
 function lostTab() {
   if (session && session.farm) session.farm.on = false;
+  if (climb) climb.on = false;
   setWake(false);
   modal({
     title: 'Game đang mở ở cửa sổ khác',
@@ -496,13 +497,16 @@ function worldMap(selected = null) {
 let session = null;
 // Dấu "đang chơi": trang bị tải lại giữa chừng thì boot() đưa thẳng về đúng chỗ (resume.js)
 let playing = false;
+let climb = null; // phiên tự leo tháp: { on, from: tầng cao nhất lúc bắt đầu, wins, losses, lossRow, xp, coins, đồ nhặt được }
 let noTouch = false; // vừa tự vào lại để treo máy tiếp, chưa có cú chạm nào (iPhone chỉ cho giữ màn hình sáng sau một cú chạm)
 function markPlaying() {
   if (!playing || !S || !session) return;
   const { hero, farm, tIndex } = session;
-  markRun({ z: tIndex, x: hero.x, y: hero.y, f: hero.facing, farm: farm && farm.on ? farm : null });
+  markRun({ z: tIndex, x: hero.x, y: hero.y, f: hero.facing, farm: farm && farm.on ? farm : null, climb: climb && climb.on ? climb : null });
 }
-setInterval(() => { if (document.visibilityState !== 'hidden' || (session && session.farm && session.farm.on)) markPlaying(); }, 3000);
+// Đang tự chạy: treo máy trên bản đồ hoặc tự leo tháp
+const autoOn = () => !!((session && session.farm && session.farm.on) || (climb && climb.on));
+setInterval(() => { if (document.visibilityState !== 'hidden' || autoOn()) markPlaying(); }, 3000);
 document.addEventListener('visibilitychange', markPlaying);
 function resume(run) {
   const i = currentMap();
@@ -516,6 +520,14 @@ function resume(run) {
       document.addEventListener('pointerdown', () => { noTouch = false; }, { once: true, capture: true });
     }
   }
+  if (run.climb) {
+    climb = run.climb;
+    noTouch = true;
+    document.addEventListener('pointerdown', () => { noTouch = false; }, { once: true, capture: true });
+    setWake(farmCfg(S).wake);
+    playing = true;
+    return climbNext(2500);
+  }
   goExplore(i);
 }
 // Tờ hình cần có sẵn khi vào vùng i: nhân vật chính và quân trong vùng
@@ -524,7 +536,7 @@ const zoneLooks = (i) => {
   return [[heroLook(), S.classId], ...[...r.normals, r.elite, r.boss].map((e) => [e.look, e.element])];
 };
 // Đang treo máy thì cửa sổ bị che, thu nhỏ vẫn chạy tiếp (bgclock.js)
-keepRunning(() => !!(session && session.farm && session.farm.on));
+keepRunning(autoOn);
 function goExplore(i, fresh = false) {
   if (fresh || !session || session.tIndex !== i) {
     if (session && session.farm && session.farm.on) setWake(false); // đổi vùng là thôi treo máy
@@ -591,7 +603,7 @@ async function showEggGift() {
 let idleFrom = 0;
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { hiddenAt = S && !(session && session.farm && session.farm.on) ? Date.now() : 0; return; }
+  if (document.visibilityState === 'hidden') { hiddenAt = S && !autoOn() ? Date.now() : 0; return; }
   if (!hiddenAt || !S || Date.now() - hiddenAt < IDLE_MIN) return;
   idleFrom ||= hiddenAt;
   hiddenAt = 0;
@@ -624,6 +636,7 @@ function fightMonster(m) {
   const t = ZONES[i];
   const label = m.rank === 'boss' ? 'Đại chiến' : m.rank === 'elite' ? 'Giữ cổng trại' : m.champ ? 'Tinh anh' : 'Giao tranh';
   const farm = session.farm && session.farm.on ? session.farm : null;
+  if (farm && autoPotion(S, farm)) persist();
   fight(m.enemy, { kind: 'campaign', tIndex: i, rank: m.rank || 'normal', title: `${t.place} · ${label}`, theme: THEMES[i % THEMES.length].id, farm: !!farm,
     // đang treo máy mà tắt Tự đánh trong trận thì tắt luôn treo máy (đánh nốt trận này bằng tay); bật lại thì treo máy chạy tiếp
     onAuto: farm ? (on) => { farm.on = on; setWake(on ? farmCfg(S).wake : false); toast(on ? 'Treo máy chạy tiếp' : 'Đã tắt treo máy'); } : null,
@@ -710,9 +723,11 @@ function farmScreen(i) {
     h('span', { class: 'fm-lb' },
       h('b', {}, 'Uống thuốc khi sinh lực dưới ',
         h('input', { type: 'number', class: 'fm-num', min: 5, max: 95, step: 5, value: c.potion, onchange: (ev) => { c.potion = ev.target.value; save(); ev.target.value = farmCfg(S).potion; } }), ' %'),
-      h('small', { class: potions ? '' : 'warn' }, potions ? `Còn ${potions} bình thuốc` : 'Hết thuốc rồi, mua thêm ở Chợ')));
+      h('small', { class: potions || c.buy ? '' : 'warn' }, potions ? `Còn ${potions} bình thuốc` : c.buy ? 'Hết thuốc, vào trận tới sẽ tự mua' : 'Hết thuốc rồi, mua thêm ở Chợ')));
+  const buy = check('Tự mua thuốc trước mỗi trận', c.buy, (v) => { c.buy = v; }, `Mua cho đủ ${MAX_CONSUMABLE} bình, mỗi bình ${ITEMS.thuoc.price} tiền, luôn chừa lại ${BUY_KEEP} tiền. Dùng cho cả tự leo tháp.`, iconImg(itemIcon('thuoc'), 30));
   const start = () => {
     if (!picked().length && !c.champ && !c.elite && !(c.boss && isConquered(S, i))) return toast('Hãy chọn ít nhất một loại quái');
+    if (climb) climb.on = false;
     session.farm = { on: true, wins: 0, losses: 0, lossRow: 0, xp: 0, coins: 0 };
     setWake(c.wake);
     haptic('success');
@@ -734,6 +749,7 @@ function farmScreen(i) {
     h('p', { class: 'muted small' }, 'Tuyệt chiêu tự dùng khi đủ linh khí, chọn 1.'),
     skills,
     potion,
+    buy,
     h('h3', {}, 'Thứ tự ưu tiên ăn ô'),
     h('p', { class: 'muted small' }, 'Ô xếp trước được ưu tiên ăn trước. Chạm một ô rồi bấm "‹ Trước" / "Sau ›" để dời.'),
     tiles,
@@ -838,6 +854,7 @@ async function showResult(battle, enemy, ctx, back) {
     return;
   }
   if (!r.win && ctx.farm && session?.farm?.on && !battle.surrendered) { back(r, battle); return; } // treo máy thua: không hiện bảng, về map đánh tiếp (đã tắt treo máy trong trận thì hiện như thường)
+  if (ctx.climb && climb && climb.on && climbTally(r, battle, ctx)) return;
   const lines = rewardLines(r, ctx);
   const body = h('div', {},
     h('div', { class: `result-hero ${r.win ? 'win' : ''}` }, createActor(heroLook(), CLASSES[S.classId].element, { size: 156, state: r.win ? 'cheer' : 'down', enh: weaponPlus(), aura: armorGlow() }).el, petBeside(50, r.win)),
@@ -849,7 +866,7 @@ async function showResult(battle, enemy, ctx, back) {
   if ((ctx.kind === 'arena' && !r.win) || battle.surrendered) buttons.splice(1, 1);
   if (ctx.kind === 'tower' && r.win) buttons.splice(0, 1, { label: 'Về tháp', value: 'back' }, { label: `Lên tầng ${ctx.floor + 1}`, kind: 'primary', value: 'next' });
   const v = await modal({ title: r.win ? 'Chiến thắng!' : 'Thất bại', body, buttons });
-  if (v === 'retry') return fight(enemy, ctx, back);
+  if (v === 'retry') return fight(enemy, ctx.climb ? { ...ctx, climb: false, onAuto: null } : ctx, back); // đã thôi tự leo thì trận đánh lại là đánh tay
   if (v === 'next') return towerFight(ctx.floor + 1);
   back(r, battle);
 }
@@ -968,7 +985,8 @@ function towerScreen() {
   const ladder = h('div', { class: 'tw-floors' }, Array.from({ length: 5 }, (_, k) => n + 4 - k).map((f) =>
     h('div', { class: `tw-floor ${f === n ? 'cur' : ''} ${isTowerLord(f) ? 'lord' : ''}` }, h('b', {}, `Tầng ${f}`), h('small', {}, isTowerLord(f) ? 'Tháp chủ' : `Cấp ${towerLevel(f)}`))),
   h('div', { class: 'tw-floor done' }, h('b', {}, S.tower.best ? `Đã vượt ${S.tower.best} tầng` : 'Chân tháp')));
-  screen('Thông Thiên Tháp', hub,
+  const run = climb && climb.on ? climb : null;
+  screen('Thông Thiên Tháp', () => { if (climb && climb.on) climbStop(); else hub(); },
     h('div', { class: 'tw-hero' },
       h('div', { class: 'tw-art' }),
       h('div', { class: 'tw-title' }, h('small', {}, 'Tầng'), h('b', {}, String(n)), h('small', {}, `Cao nhất: ${S.tower.best}`))),
@@ -982,13 +1000,80 @@ function towerScreen() {
         powerLine(need))),
     h('h3', {}, `Thưởng vượt tầng ${n}`),
     h('ul', { class: 'rewards' }, rw),
-    h('button', { class: 'btn primary big', onclick: () => towerFight(n) }, `Khiêu chiến tầng ${n}`),
+    run ? climbBar(run) : [
+      h('button', { class: 'btn primary big', onclick: () => towerFight(n) }, `Khiêu chiến tầng ${n}`),
+      h('button', { class: 'btn big tw-auto', onclick: climbStart }, iconImg('tu_dong', 24), ' Tự leo tháp'),
+      h('p', { class: 'muted small' }, `Tự leo: nhân vật tự đánh, thắng thì lên tầng tiếp, thua ${FARM_LOSS_STOP} trận liền thì dừng. Cách đánh và mua thuốc theo bảng Tự động.`)],
     h('p', { class: 'muted small' }, 'Tháp không có tầng cuối, tầng sau mạnh hơn tầng trước. Mỗi 10 tầng có một Tháp chủ. Thua thì đánh lại, không mất gì; thưởng chỉ nhận lần đầu vượt tầng.'));
 }
 function towerFight(n) {
   if (n !== S.tower.best + 1) return towerScreen();
   const e = towerFoe(n);
-  fight(e, { kind: 'tower', floor: n, title: `Tháp · tầng ${n}`, theme: 'loiam', mood: 'dusk' }, () => towerScreen());
+  const run = climb && climb.on ? climb : null;
+  if (run && autoPotion(S, run)) persist();
+  fight(e, { kind: 'tower', floor: n, title: `Tháp · tầng ${n}`, theme: 'loiam', mood: 'dusk', climb: !!run,
+    // đang tự leo mà tắt Tự đánh trong trận thì thôi tự leo, đánh nốt trận này bằng tay; bật lại thì leo tiếp
+    onAuto: run ? (on) => { run.on = on; setWake(on ? farmCfg(S).wake : false); toast(on ? 'Tự leo tháp tiếp' : 'Đã tắt tự leo tháp'); } : null,
+  }, () => towerScreen());
+}
+// Tự leo tháp: tự đánh từng tầng, nghỉ một nhịp ở màn tháp giữa hai trận cho kịp nhìn thưởng và bấm Dừng
+const CLIMB_REST = 1700;
+function climbStart() {
+  if (session && session.farm) session.farm.on = false; // không chạy cùng lúc với treo máy trên bản đồ
+  climb = { on: true, from: S.tower.best, wins: 0, losses: 0, lossRow: 0, xp: 0, coins: 0 };
+  setWake(farmCfg(S).wake);
+  haptic('success');
+  towerFight(S.tower.best + 1);
+}
+function climbNext(wait = CLIMB_REST) {
+  const run = climb;
+  towerScreen();
+  const bar = app.querySelector('.tw-climb');
+  setTimeout(() => { if (run === climb && run.on && bar && document.body.contains(bar)) towerFight(S.tower.best + 1); }, wait);
+}
+function climbBar(run) {
+  const loot = farmLoot(run);
+  return h('div', { class: 'farm-pill tw-climb' },
+    h('span', { class: 'fp-dot' }),
+    h('span', { class: 'fp-text' }, h('b', {}, `Đang tự leo · từ tầng ${run.from + 1}`),
+      h('small', {}, `Vượt ${S.tower.best - run.from} tầng${run.losses ? ` · thua ${run.losses}` : ''} · +${fmt(run.xp)} KN · +${fmt(run.coins)} tiền`),
+      loot ? h('small', { class: 'fp-loot' }, loot) : null),
+    h('button', { class: 'btn tiny danger', onclick: () => climbStop() }, 'Dừng'));
+}
+// Cộng kết quả một trận đang tự leo; trả về true nếu đã lo xong màn sau trận
+function climbTally(r, battle, ctx) {
+  if (battle.surrendered) { climbStop('Bạn đã rút lui khỏi trận.'); return true; }
+  if (r.win) {
+    climb.wins++; climb.lossRow = 0; climb.xp += r.xp || 0; climb.coins += r.coins || 0;
+    tallyFarm(climb, r);
+    climbNext();
+    floatUp(rewardLines(r, ctx, 'div'), { gap: 90, life: 1500 });
+  } else {
+    climb.losses++; climb.lossRow++;
+    if (climb.lossRow >= FARM_LOSS_STOP) climbStop(`Thua ${FARM_LOSS_STOP} trận liền ở tầng ${ctx.floor}. ${loseTip(towerFoe(ctx.floor))}`);
+    else { climbNext(); toast(`Thua tầng ${ctx.floor}, đánh lại (${climb.lossRow}/${FARM_LOSS_STOP})`); }
+  }
+  return true;
+}
+function climbStop(why = '') {
+  const run = climb;
+  climb = null;
+  setWake(false);
+  document.querySelectorAll('.float-up').forEach((e) => e.remove()); // thưởng tầng vừa rồi còn đang bay thì thôi, bảng tổng kết đã ghi đủ
+  towerScreen();
+  const up = S.tower.best - run.from;
+  if (!run.wins && !run.losses) return toast('Đã dừng tự leo tháp');
+  modal({
+    title: up ? `Đã leo ${up} tầng` : 'Đã dừng leo tháp',
+    body: h('div', { class: 'idle-box' }, iconImg('thap', 72),
+      h('p', {}, up ? `Từ tầng ${run.from} lên tầng ${S.tower.best}.` : `Vẫn ở tầng ${S.tower.best}.`),
+      why ? h('p', {}, why) : null,
+      up ? h('ul', { class: 'rewards' },
+        h('li', {}, iconImg('coin', 18), ` +${fmt(run.coins)} tiền`),
+        h('li', {}, iconImg('ngoc', 18), ` +${fmt(run.xp)} kinh nghiệm`),
+        farmLoot(run).split(' · ').filter(Boolean).map((x) => h('li', { class: 'loot' }, x))) : null),
+    buttons: [{ label: 'Được', kind: 'primary', value: true }],
+  });
 }
 
 // ---------- Thành tựu ----------

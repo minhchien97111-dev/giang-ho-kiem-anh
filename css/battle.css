@@ -26,11 +26,9 @@
 .auto-dot { display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: rgba(255, 255, 255, .35); vertical-align: 1px; }
 .btn.tiny.auto.on .auto-dot { background: #2fb85a; box-shadow: 0 0 0 1.5px #fff8d0, 0 0 6px #4af07a; animation: autoPulse 1s ease-in-out infinite; }
 @keyframes autoPulse { 50% { opacity: .35; } }
-.btn.tiny.auto.on { color: #3a1a08; text-shadow: none; background: linear-gradient(180deg, #fff0b4, #f2b03a); border-color: #fff0b4; }
 .battle-btns .btn[hidden] { display: none; }
 /* ×2: hiện khi đang Tự đánh, bật thì đỏ cam */
 .btn.tiny.fast { font-weight: 900; min-width: 38px; }
-.btn.tiny.fast.on { color: #fff; text-shadow: 0 1px 0 rgba(0, 0, 0, .35); background: linear-gradient(180deg, #ff9a5a, #d8401e); border-color: #ffd0a8; }
 .battle.land .battle-title { display: none; }
 
 /* ---------- Nhân vật ---------- */
@@ -54,6 +52,7 @@
 .actor.frozen.stun canvas { filter: saturate(.75) brightness(1.15) drop-shadow(0 0 5px #b890ff); animation: zap .16s steps(2) infinite; }
 @keyframes zap { 50% { translate: 2px 0; filter: saturate(.4) brightness(1.5) drop-shadow(0 0 8px #ffe45c); } }
 .actor.fall { opacity: .6; transition: opacity .6s; }
+.actor.fall::after { opacity: 0 !important; animation: none !important; } /* đã gục thì tắt vỏ cương khí */
 
 /* ---------- Bảng tên ---------- */
 .plate { --ava: 58px; z-index: 2; display: flex; align-items: center; height: 62px; filter: drop-shadow(0 4px 7px rgba(8, 4, 24, .5)); }
@@ -103,7 +102,7 @@
 .bar-fill, .bar-lag { position: absolute; inset: 0 auto 0 0; border-radius: inherit; }
 .plate.enemy .bar-fill, .plate.enemy .bar-lag { inset: 0 0 0 auto; }
 .bar-fill { transition: width .28s cubic-bezier(.2, .8, .3, 1); }
-.bar-fill::after { content: ""; position: absolute; left: 3px; right: 3px; top: 1.5px; height: 36%; border-radius: 999px; background: linear-gradient(180deg, rgba(255, 255, 255, .8), rgba(255, 255, 255, .12)); }
+.bar-fill::after { content: ""; position: absolute; left: 3px; right: 3px; top: 1.5px; height: 30%; border-radius: 999px; background: linear-gradient(180deg, rgba(255, 255, 255, .28), rgba(255, 255, 255, .04)); }
 .bar-lag { background: #fff2b8; transition: width .6s ease-in .35s; }
 .bar-fill.hp { background: linear-gradient(180deg, #ff8a78, #f0303a 45%, #a80e2e); }
 .plate.player .bar-fill.hp { background: linear-gradient(180deg, #b6ff8a, #35cf4a 45%, #0f8a3c); }
@@ -114,7 +113,7 @@
 .bar.small .bar-text { font-size: 9.5px; }
 .pipbar { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; height: 6px; padding: 0 2px; }
 .pipbar i { position: relative; overflow: hidden; border-radius: 2px; transform: skewX(-18deg); background: #0d0724; box-shadow: 0 0 0 .5px rgba(255, 255, 255, .16); }
-.pipbar i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(255, 255, 255, .65), rgba(255, 255, 255, 0) 55%), var(--c); transform: scaleX(var(--on)); transform-origin: 0 0; transition: transform .25s; }
+.pipbar i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(255, 255, 255, .3), rgba(255, 255, 255, 0) 55%), var(--c); transform: scaleX(var(--on)); transform-origin: 0 0; transition: transform .25s; }
 .plate.enemy .pipbar { direction: rtl; } .plate.enemy .pipbar i { transform: skewX(18deg); } .plate.enemy .pipbar i::after { transform-origin: 100% 0; }
 .pipbar i::after { transform: scaleX(calc(var(--on))); }
 .pipbar i { transition: --on .25s; }

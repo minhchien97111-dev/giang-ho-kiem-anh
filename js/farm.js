@@ -1,6 +1,7 @@
 // Treo máy (Tự động): nhân vật tự đi đánh quái ở vùng đang đứng, tự đánh trận theo cách người chơi đặt.
 // Cấu hình lưu ở S.settings.farm; cũng là cách bấm "Tự đánh" trong mọi trận khi người chơi đã chỉnh.
-import { TILE_TYPES, SKILLS } from './data.js';
+import { TILE_TYPES, SKILLS, ITEMS, MAX_CONSUMABLE } from './data.js';
+import { buyItem } from './state.js';
 
 export const FARM_LOSS_STOP = 3; // thua liền chừng này trận thì tự dừng (quái quá mạnh, đánh tiếp chỉ phí thời gian)
 export const FARM_DEFAULT = {
@@ -11,6 +12,7 @@ export const FARM_DEFAULT = {
   skill: '',         // tuyệt chiêu tự dùng khi đủ linh khí; '' là máy tự chọn
   potionOn: true,
   potion: 35,        // uống thuốc khi sinh lực dưới chừng này %
+  buy: true,         // trước mỗi trận tự mua thuốc cho đủ túi
   champ: false,      // đánh cả quái tinh anh
   elite: false,      // đánh cả phó tướng giữ cổng
   quick: false,      // quân yếu hơn hẳn thì hạ nhanh, khỏi vào trận (idle.js)
@@ -25,7 +27,7 @@ export function farmCfg(s) {
   const c = { ...FARM_DEFAULT, ...raw };
   const ord = Array.isArray(c.order) ? c.order.filter((k, i, a) => TILE_TYPES.includes(k) && a.indexOf(k) === i) : null;
   c.order = ord && ord.length === TILE_TYPES.length ? ord : null;
-  for (const k of ['prefer45', 'lowHpSam', 'extraFirst', 'potionOn', 'champ', 'elite', 'boss', 'quick', 'wake']) c[k] = !!c[k];
+  for (const k of ['prefer45', 'lowHpSam', 'extraFirst', 'potionOn', 'buy', 'champ', 'elite', 'boss', 'quick', 'wake']) c[k] = !!c[k];
   c.skill = typeof c.skill === 'string' && SKILLS[c.skill] ? c.skill : '';
   c.potion = Math.max(5, Math.min(95, Math.round(Number(c.potion) || FARM_DEFAULT.potion)));
   const pick = {};
@@ -45,6 +47,18 @@ export function battlePref(s) {
   if (!s.settings || !s.settings.farm) return null;
   const c = farmCfg(s);
   return { order: c.order, prefer45: c.prefer45, lowHpSam: c.lowHpSam, extraFirst: c.extraFirst, skill: c.skill, potionOn: c.potionOn, potion: c.potion };
+}
+
+// Tự mua thuốc trước mỗi trận lúc treo máy, tự leo tháp: mua cho đủ túi, luôn chừa lại BUY_KEEP tiền.
+// Chỉ mua khi đang bật uống thuốc. run: phiên treo máy, cộng dồn số bình và tiền đã mua. Trả về số bình vừa mua.
+export const BUY_KEEP = 500;
+export function autoPotion(s, run = null) {
+  const c = farmCfg(s);
+  if (!c.potionOn || !c.buy) return 0;
+  let n = 0;
+  while ((s.consumables.thuoc || 0) < MAX_CONSUMABLE && s.coins - ITEMS.thuoc.price >= BUY_KEEP && buyItem(s, 'thuoc').ok) n++;
+  if (n && run) { run.potions = (run.potions || 0) + n; run.spent = (run.spent || 0) + n * ITEMS.thuoc.price; }
+  return n;
 }
 
 // Quân này có được tự đánh không: còn sống, đúng loại đã chọn.

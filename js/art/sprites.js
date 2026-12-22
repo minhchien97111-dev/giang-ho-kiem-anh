@@ -5,6 +5,7 @@ import { ATLAS, BODY } from './atlas.js';
 import { WEAPON_AXIS } from './weapons.js';
 import { HK_AXIS } from './hkWeapons.js';
 import { drawWeaponGlow, drawDivine, warmGlow, glowScale, weaponColor, rainbowColor } from './glow.js';
+import { DANG } from './dang.js';
 import { imageAura, auraUnder, auraOver, auraMotes, auraBoxOf } from './aura.js';
 import { glowTier, MONS, lookSize } from '../data.js';
 import { HK } from './hk.js';
@@ -354,22 +355,138 @@ function hkFigure(name) {
   cache.set(key, F);
   return F;
 }
+// ---------- Dáng đánh của chủ tướng (chỉ dùng trong trận) ----------
+// Mỗi người một tờ 5 dáng (img/dang, số liệu ở dang.js), vào trận mới nạp; cắt rời từng dáng rồi bỏ tờ gốc. Giữ một người, lâu không vẽ thì bỏ.
+const dang = new Map(); // tên -> { P, at, wait, retry }
+const DANG_IDLE = 45000;
+let dangTimer = 0;
+export const hasDang = (look) => !!(look && look.mon && DANG[look.mon]);
+function freeDang(name) {
+  const D = dang.get(name);
+  if (!D || !D.P) return;
+  for (const q of Object.values(D.P)) for (const c of [q.s.lv[0], ...Object.values(q.tint || {})]) { c.width = 0; c.height = 0; }
+  dang.delete(name);
+}
+function sweepDang() {
+  const now = performance.now();
+  for (const [n, D] of dang) if (D.P && now - D.at > DANG_IDLE) freeDang(n);
+  if (!dang.size) { clearInterval(dangTimer); dangTimer = 0; }
+}
+export function loadDang(name, tier = 0) {
+  if (typeof Image === 'undefined' || !DANG[name]) return Promise.resolve(false);
+  let D = dang.get(name);
+  if (!D) dang.set(name, (D = { P: null, at: 0, wait: null, retry: 0 }));
+  if (D.P) return Promise.resolve(true);
+  if (D.wait) return D.wait;
+  if (performance.now() < D.retry) return Promise.resolve(false);
+  const img = new Image();
+  img.src = urlOf(`dang/${name}`);
+  D.wait = img.decode().then(() => {
+    const P = {};
+    for (const [k, [sx, sy, w, h, x, y]] of Object.entries(DANG[name])) {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      c.getContext('2d').drawImage(img, sx, sy, w, h, 0, 0, w, h);
+      c.src = `dang|${name}|${k}`; // khoá cho lớp sáng dựng sẵn (aura.js nhận ảnh theo src)
+      P[k] = { s: { lv: [c] }, ax: 0, ay: 0, w, h, x, y };
+    }
+    img.src = '';
+    const now = performance.now();
+    for (const [n, o] of dang) if (n !== name && o.P && now - o.at > GRACE) freeDang(n); // người của trận trước
+    D.P = P; D.wait = null; D.at = now;
+    if (!dangTimer) dangTimer = setInterval(sweepDang, 15000);
+    // dựng sẵn lớp sáng từng dáng, mỗi nhịp một dáng cho khỏi khựng
+    const F = tier && monFigure(name);
+    if (F) Object.values(P).forEach((q, i) => setTimeout(() => { if (D.P === P) imageAura(q.s.lv[0], tier, F.u); }, 120 + i * 90));
+    return true;
+  }, () => { D.wait = null; D.retry = performance.now() + 8000; return false; });
+  return D.wait;
+}
+function dangOf(name) {
+  const D = dang.get(name);
+  if (!D || !D.P) { loadDang(name); return null; }
+  D.at = performance.now();
+  return D.P;
+}
+// Khung bao đủ rộng cho mọi dáng, theo đơn vị nhân vật
+function dangBox(F) {
+  const B = monBox(F, null);
+  for (const [, , w, h, x, y] of Object.values(DANG[F.mon])) {
+    B[0] = Math.min(B[0], Math.floor(x * F.u) - 12);
+    B[1] = Math.min(B[1], Math.floor(y * F.u) - 7);
+    B[2] = Math.max(B[2], Math.ceil((x + w) * F.u) + 12);
+  }
+  return B;
+}
+// Đầu vũ khí lúc ra đòn cách gốc bao xa (đơn vị nhân vật)
+export const dangReach = (look) => { const F = hasDang(look) && monFigure(look.mon); if (!F) return 0; const [, , w, , x] = DANG[look.mon].chem; return (x + w) * F.u; };
+// since: đã ở trạng thái này bao lâu (giây), để ngã rồi mới gục
+function drawDang(g, F, P, state, t, p, since) {
+  const b = Math.sin(t * 2.4 + F.seed * 6);
+  let q = null;
+  let x = 0;
+  let y = 0;
+  let sx = 1;
+  let sy = 1;
+  let rot = 0;
+  let flash = 0;
+  let dark = 0;
+  if (state === 'attack') {
+    const k = F.M.magic ? 0.2 : 0.36; // người dùng phép ra tay sớm hơn: tia phép rời tay ở khoảng 1/5 nhịp
+    if (p < k) {
+      const e = easeOut(c01(p / k / 0.6));
+      q = P.vung; x = lerp(2, -5, e); rot = lerp(0.03, -0.05, e); sy = lerp(0.95, 1.02, e); sx = 2 - sy;
+    } else if (p < 0.88) {
+      const e = easeOut(c01((p - k) / 0.13));
+      const back = ease(c01((p - 0.7) / 0.18));
+      q = P.chem; x = lerp(-9, 5, e) - back * 3; rot = lerp(-0.07, 0.03, e) * (1 - back); sx = lerp(1.09, 1, e); sy = lerp(0.94, 1, e);
+    } else { const e = (p - 0.88) / 0.12; q = F.P.mon; sy = 1 - 0.05 * (1 - e); sx = 2 - sy; x = 3 * (1 - e); }
+  } else if (state === 'cast') {
+    const e = easeOut(c01(p / 0.18));
+    q = P.chieu; sy = lerp(0.9, 1, e) + Math.sin(t * 9) * 0.012; sx = lerp(1.08, 1, e); x = Math.sin(t * 46) * 0.6; flash = 0.5 * (1 - c01(p / 0.22)) + 0.06 + 0.05 * Math.sin(t * 14);
+  } else if (state === 'hit') {
+    if (p < 0.8) {
+      const e = easeOut(c01(p / 0.16)) * (1 - ease(c01((p - 0.55) / 0.25)));
+      q = P.dau; x = -7 * e + Math.sin(p * 60) * 1.2 * (1 - p); rot = -0.05 * e; flash = 0.75 * (1 - c01(p / 0.3));
+    } else { const e = (p - 0.8) / 0.2; q = F.P.mon; sy = 1 - 0.06 * Math.cos(e * Math.PI * 1.5) * (1 - e); sx = 2 - sy; }
+  } else if (state === 'down') {
+    if (since < 0.24) { const e = easeOut(since / 0.24); q = P.dau; x = -8 * e; y = -3 * Math.sin(e * Math.PI); rot = -0.12 * e; flash = 0.5 * (1 - e); } else {
+      const e = easeOut(c01((since - 0.24) / 0.22));
+      q = P.guc; sy = lerp(1.06, 1, e) + b * 0.008; sx = lerp(0.96, 1, e); dark = 0.14 * e;
+    }
+  } else return false;
+  g.save();
+  g.translate(x, y + 1);
+  g.rotate(rot);
+  g.scale(F.u * sx, F.u * sy);
+  const L = AURA && imageAura(q.s.lv[0], AURA.tier, F.u);
+  if (L) auraUnder(g, L, q.x, q.y, AURA.A0, AURA.t);
+  g.drawImage(q.s.lv[0], q.x, q.y, q.w, q.h);
+  if (flash > 0 || dark > 0) {
+    g.globalAlpha = Math.min(1, flash || dark);
+    g.drawImage(tinted(F, flash > 0 ? '#ffffff' : '#1a1426', q), q.x, q.y, q.w, q.h);
+  }
+  if (L) auraOver(g, L, q.x, q.y, AURA.A0, AURA.t);
+  g.restore();
+  return true;
+}
 // Bản tô một màu của ảnh (trắng: chớp khi trúng đòn; tối: nằm gục), tạo một lần
-function tinted(F, color) {
-  const k = `tint_${color}`;
-  if (!F[k]) {
-    const src = F.P.mon.s.lv[0];
+function tinted(F, color, part = F.P.mon) {
+  const T = part.tint ||= {};
+  if (!T[color]) {
+    const src = part.s.lv[0];
     const c = document.createElement('canvas');
-    c.width = F.P.mon.w;
-    c.height = F.P.mon.h;
+    c.width = part.w;
+    c.height = part.h;
     const q = c.getContext('2d');
     q.drawImage(src, 0, 0);
     q.globalCompositeOperation = 'source-in';
     q.fillStyle = color;
     q.fillRect(0, 0, c.width, c.height);
-    F[k] = c;
+    T[color] = c;
   }
-  return F[k];
+  return T[color];
 }
 // Điểm thấp nhất (đơn vị ảnh) của cả hình khi xoay rot quanh gốc: để nằm gục mà không lún xuống đất
 function monLowest(F, rot) {
@@ -694,7 +811,7 @@ export function drawSprite(g, look, element, o = {}) {
   const F = figure(look, element);
   if (!F) return false;
   if (F.sh && !ready(F.sh)) return !F.sh.fail; // tờ hình đang nạp (một thoáng): chưa vẽ gì; nạp hỏng thì vẽ kiểu cũ
-  const { t = 0, state = 'idle', p = 0, phase = 0, facing = 1, enh = 0, aura = 0 } = o;
+  const { t = 0, state = 'idle', p = 0, phase = 0, facing = 1, enh = 0, aura = 0, since = 9 } = o;
   const wTier = enh > 0 && F.glow ? glowTier(enh) : 0;
   // sáng toàn thân của hình một ảnh (hiệp khách, yêu thú): trận bát quái, hạt sáng vẽ theo hệ toạ độ nhân vật như hình ghép
   const au = aura > 0 && F.mon ? aura : 0;
@@ -714,7 +831,8 @@ export function drawSprite(g, look, element, o = {}) {
     if (!(F.warm ||= {})[wk]) { F.warm[wk] = true; warmGlow(Object.values(F.P), GLOW.tier, sc); }
     if (GLOW.tier >= 8) drawDivine(g, t, false);
   }
-  if (F.mon) drawMon(g, F, state, t, p, phase);
+  const P = o.dang && F.mon && DANG[F.mon] && dangOf(F.mon); // trong trận: chủ tướng đổi dáng vẽ sẵn (chưa nạp xong thì co giãn ảnh đứng như cũ)
+  if (P && drawDang(g, F, P, state, t, p, since)) { /* đã vẽ */ } else if (F.mon) drawMon(g, F, state, t, p, phase);
   else if (F.beast) drawBeast(g, F, state, t, p, phase);
   else if (F.lord) drawLord(g, F, state, t, p, phase, TRAIL[element] || '#ffffff');
   else drawWhole(g, F, state, t, p, phase, GLOW ? { tier: GLOW.tier, color: weaponColor(GLOW.tier) } : { tier: 0, color: TRAIL[element] || '#ffffff' });
@@ -748,10 +866,12 @@ function wholeBox(kind, crop) {
   return [-60, -100, 82, 8];
 }
 // Khoảng cách đứng khi chém giáp lá cà, theo bề ngang người ra đòn: đao vẽ nguyên dáng vươn xa hơn nên đứng xa hơn
-export const strikeGap = (look, element) => { const F = look && figure(look, element); return F && F.lord ? 2.4 : F && F.whole ? 3.1 : F && F.mon && !F.wide ? 2 : 1.6; };
-export function spriteBox(look, element, crop) {
+// Chủ tướng có dáng ra đòn vẽ sẵn: đứng sao cho đầu vũ khí tới giữa người đối thủ
+export const strikeGap = (look, element) => { const F = look && figure(look, element); return hasDang(look) && F ? (dangReach(look) - 10) / Math.max(14, lookSize(look)[1] * 0.4) : F && F.lord ? 2.4 : F && F.whole ? 3.1 : F && F.mon && !F.wide ? 2 : 1.6; };
+export function spriteBox(look, element, crop, battle = false) {
   const F = figure(look, element);
   if (!F) return null;
+  if (battle && !crop && F.mon && DANG[F.mon]) return dangBox(F);
   if (F.mon) return monBox(F, crop);
   const k = look.beast || look.kind;
   if (WHOLE[k]) return wholeBox(k, crop);

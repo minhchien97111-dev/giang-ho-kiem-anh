@@ -14,7 +14,8 @@ import { paintPaintedBattle, preloadTheme } from './art/backdrops.js';
 import { createActor, createPetActor, portrait } from './art/actor.js';
 import { PETS } from './pets.js';
 import { PET_H, PET_W } from './art/pets.js';
-import { hasSprite, strikeGap } from './art/chars.js';
+import { hasSprite, strikeGap, hasDang } from './art/chars.js';
+import { DANG_TIP } from './art/dang.js';
 import { heroLook as wornLook } from './wear.js';
 import { iconImg, tileURL, TILE_COLOR } from './art/icons.js';
 import { createFx, createAmbient } from './art/fx.js';
@@ -592,7 +593,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
     if (reach !== 'melee') {
       // nhân vật bằng ảnh: phép rời đầu trượng đâm thẳng ra trước, tên rời dây cung ngang vai; kiểu vẽ cũ giơ trượng lên cao
       const img = hasSprite(who === 'p' ? heroLook : eLook, elemOf(who));
-      const at = reach === 'arrow' ? (img ? [0.63, 1.95] : [0.48, 1.6]) : who === 'e' && eMon ? [0.6, 0.6] : img ? [0.59, 4.2] : [0.95, 1.6];
+      const at = reach === 'arrow' ? (img ? [0.63, 1.95] : [0.48, 1.6]) : who === 'e' && hasDang(eLook) && DANG_TIP[eLook.mon] ? DANG_TIP[eLook.mon] : who === 'e' && eMon ? [0.6, 0.6] : img ? [0.59, 4.2] : [0.95, 1.6];
       const from = bodyAt(who, at[0]);
       from.x += (who === 'p' ? 1 : -1) * foot[who].w * at[1];
       later(IMPACT - 190, () => fx.shot(from, bodyAt(tgt, 0.5), color, { arrow: reach === 'arrow', life: 0.19, size: reach === 'arrow' ? 12 : 14 }));
@@ -1453,7 +1454,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, onAut
   later(560, () => announce(enemy.boss ? 'Quyết chiến!' : 'Khai chiến!', enemy.boss ? 'lose' : 'extra', 1000));
   later(1300, () => say('e', enemy.boss ? SAY.boss : SAY.start, true, true));
   later(2400, () => { if (!locked && !battle.over) turnBanner(); });
-  if (ctx.farm || S.settings?.auto) later(900, () => { if (!auto && !battle.over) toggleAuto(); }); // treo máy, hoặc lần trước đã bật Tự đánh: tự đánh luôn
+  if (ctx.farm || ctx.climb || S.settings?.auto) later(900, () => { if (!auto && !battle.over) toggleAuto(); }); // treo máy, hoặc lần trước đã bật Tự đánh: tự đánh luôn
   requestAnimationFrame(frame);
 
   return battle;

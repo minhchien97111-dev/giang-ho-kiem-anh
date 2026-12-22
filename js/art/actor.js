@@ -1,5 +1,5 @@
 // Nhân vật động trên canvas (dùng ở màn trận đấu, tạo nhân vật, doanh trại) và ảnh chân dung tĩnh.
-import { drawFigure, spriteBox, wearReady, loadLook } from './chars.js';
+import { drawFigure, spriteBox, wearReady, loadLook, hasDang, loadDang } from './chars.js';
 import { makeCanvas } from './draw.js';
 import { lookSize } from '../data.js';
 import { drawPet, preloadPet, PET_H } from './pets.js';
@@ -7,8 +7,8 @@ import { petPose } from '../petWalk.js';
 import { PETS } from '../pets.js';
 
 // Khung bao rộng rãi để vung vũ khí không bị cắt: [trái, trên, phải, dưới] theo đơn vị nhân vật
-function boxFor(look, crop, element) {
-  const sb = spriteBox(look, element, crop);
+function boxFor(look, crop, element, battle = false) {
+  const sb = spriteBox(look, element, crop, battle);
   if (sb) return sb;
   if (crop === 'head' || crop === 'face') {
     if (look && look.beast) return look.beast === 'tiger' ? [2, -47, 42, -7] : look.beast === 'boar' ? [-2, -42, 38, -2] : [-4, -52, 36, -12];
@@ -39,7 +39,9 @@ function tick(now) {
 
 // size: chiều cao hiển thị (px CSS). Trả về { el, play(state, ms), setBase(state), setFacing(f), destroy() }
 export function createActor(look, element, { size = 120, unit = 0, facing = 1, state = 'idle', crop = null, cls = 'actor-cv', walkSpeed = 0, enh = 0, aura = 0 } = {}) {
-  let [l, t, r, b] = boxFor(look, crop, element);
+  const dang = !!unit && hasDang(look); // trong trận (đặt theo unit), chủ tướng có dáng đánh vẽ sẵn
+  if (dang) loadDang(look.mon, aura);
+  let [l, t, r, b] = boxFor(look, crop, element, dang);
   if (aura) { l -= 18; r += 18; t -= 18; b += 2; } // chừa chỗ cho quầng sáng của quái mạnh
   if (facing < 0 && !crop) [l, r] = [-r, -l]; // quay trái thì khung cũng lật theo
   if (unit) size = Math.round(unit * (b - t));
@@ -52,7 +54,7 @@ export function createActor(look, element, { size = 120, unit = 0, facing = 1, s
   el.style.height = `${size}px`;
   const g = el.getContext('2d');
   const a = {
-    el, born: performance.now(), seen: false, base: state, cur: null, facing, phase: 0, last: 0,
+    el, born: performance.now(), seen: false, base: state, baseAt: -1e9, cur: null, facing, phase: 0, last: 0,
     // vị trí bàn chân trong canvas (px CSS), để đặt nhân vật đứng đúng mặt đất
     originX: -l * u, originY: -t * u, unit: u,
     // đổi cỡ khi xoay màn hình (u = px CSS cho 1 đơn vị nhân vật)
@@ -89,7 +91,7 @@ export function createActor(look, element, { size = 120, unit = 0, facing = 1, s
         g.fillStyle = 'rgba(20,12,16,0.28)';
         g.fill();
       }
-      drawFigure(g, look, element, { facing: a.facing, t: T, state: st, p, phase: a.phase, enh, aura, bare: !!a.cur?.bare });
+      drawFigure(g, look, element, { facing: a.facing, t: T, state: st, p, phase: a.phase, enh, aura, bare: !!a.cur?.bare, dang, since: (now - a.baseAt) / 1000 });
     },
     play(state2, ms = 450, { bare = false } = {}) {
       return new Promise((res) => {
@@ -97,7 +99,7 @@ export function createActor(look, element, { size = 120, unit = 0, facing = 1, s
         a.cur = { state: state2, ms, t0: performance.now(), done: res, bare };
       });
     },
-    setBase(s) { a.base = s; },
+    setBase(s) { if (a.base !== s) a.baseAt = performance.now(); a.base = s; },
     setFacing(f) { a.facing = f; },
     destroy() { live.delete(a); },
   };

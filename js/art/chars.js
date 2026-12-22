@@ -7,7 +7,7 @@ import { lookSize, glowTier } from '../data.js';
 
 export { SKINS, HAIRS, ELEMENT_CLOTH, PEOPLE, personColors, drawPerson } from './people.js';
 export { BEAST_KINDS, drawBeast } from './beasts.js';
-export { loadSprites, hasSprite, spriteBox, strikeGap, wearReady, loadLook } from './sprites.js';
+export { loadSprites, hasSprite, spriteBox, strikeGap, wearReady, loadLook, hasDang, loadDang, dangReach } from './sprites.js';
 
 // Vẽ bất kỳ nhân vật nào theo look: { kind, look } hoặc { beast }
 // o.aura: bậc sáng toàn thân, 0 là không sáng (quái mạnh: foeGlow; người: theo cấp cường hoá áo)

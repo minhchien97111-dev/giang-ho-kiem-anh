@@ -9,10 +9,11 @@ let tries = [];
 
 const num = (v) => (Number.isFinite(v) ? Math.round(v) : null);
 const FARM = ['wins', 'losses', 'lossRow', 'xp', 'coins'];
+const CLIMB = [...FARM, 'from'];
 
-// run: { z: vùng, x, y, f: hướng mặt, farm: { wins, ... } | null }
+// run: { z: vùng, x, y, f: hướng mặt, farm: { wins, ... } | null, climb: { from, wins, ... } đang tự leo tháp }
 export function markRun(run, now = Date.now()) {
-  try { localStorage.setItem(KEY, JSON.stringify({ t: now, z: run.z, x: num(run.x), y: num(run.y), f: run.f < 0 ? -1 : 1, farm: run.farm || null, tries })); } catch { /* đầy bộ nhớ, bị chặn */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ t: now, z: run.z, x: num(run.x), y: num(run.y), f: run.f < 0 ? -1 : 1, farm: run.farm || null, climb: run.climb || undefined, tries })); } catch { /* đầy bộ nhớ, bị chặn */ }
 }
 export function clearRun() {
   tries = [];
@@ -28,12 +29,11 @@ export function takeRun(now = Date.now()) {
   tries = (Array.isArray(r.tries) ? r.tries : []).filter((t) => Number.isFinite(t) && now - t < LOOP_MS && t <= now);
   if (tries.length >= LOOP_N) { clearRun(); return null; }
   tries.push(now);
-  let farm = null;
-  if (r.farm && typeof r.farm === 'object' && away <= FARM_MS) {
-    farm = { on: true };
-    for (const k of FARM) farm[k] = Math.max(0, num(r.farm[k]) || 0);
-  }
+  const again = (v, keys) => (v && typeof v === 'object' && away <= FARM_MS ? Object.fromEntries([['on', true], ...keys.map((k) => [k, Math.max(0, num(v[k]) || 0)])]) : null);
+  const farm = again(r.farm, FARM);
+  const climb = again(r.climb, CLIMB);
   const run = { z: r.z, x: num(r.x), y: num(r.y), f: r.f < 0 ? -1 : 1, farm };
+  if (climb) run.climb = climb;
   markRun({ ...run }, r.t); // ghi lại số lần vào ngay, lỡ trang hỏng trước khi kịp chơi
   return run;
 }
