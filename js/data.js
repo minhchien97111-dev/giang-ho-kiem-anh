@@ -363,6 +363,15 @@ export function glowTier(plus) {
   return plus < 4 ? 1 : plus < 8 ? 2 : plus < 12 ? 3 : plus < 14 ? 4 : plus < 16 ? 5 : plus < 18 ? 6 : plus < 20 ? 7 : 8;
 }
 export const GLOW_NAMES = ['', 'Lục', 'Lam', 'Tím', 'Vàng', 'Đỏ', 'Bạch kim', 'Ngũ sắc', 'Thần binh'];
+// Quái mạnh sáng toàn thân theo bậc màu như vũ khí: quái tinh anh tím, phó tướng giữ cổng vàng,
+// chủ tướng, tháp chủ đỏ (cấp 50 trở lên bạch kim, 80 trở lên ngũ sắc, cấp 100 thần binh). Quân thường không sáng.
+export function foeGlow(e) {
+  if (!e) return 0;
+  if (e.rank === 'champ' || e.champ) return 3;
+  if (e.rank === 'elite') return 4;
+  if (e.rank === 'boss') return e.level < 50 ? 5 : e.level < 80 ? 6 : e.level < 100 ? 7 : 8;
+  return 0;
+}
 
 // Mỗi cấp cộng 15% chỉ số gốc (tối thiểu +1); đạt mốc +8, +12, +14, +16, +18, +20 thưởng thêm 10% (tối thiểu +1).
 // Chí mạng: mỗi cấp +0,2%, mỗi mốc thêm 0,3%.
@@ -465,7 +474,7 @@ export const TERRITORIES = [
 export const MONS = {
   soi_yeu: { name: 'Sói yêu', h: 48, ar: 1.164, style: 'tiger', say: 'tiger', face: [0.83, 0.34, 0.34] },
   huyet_lang: { name: 'Huyết lang', h: 52, ar: 1.195, style: 'tiger', say: 'tiger', face: [0.85, 0.4, 0.32] },
-  lang_vuong: { name: 'Thiên Lang Vương', h: 70, ar: 0.691, style: 'tiger', say: 'tiger', face: [0.62, 0.33, 0.28] },
+  lang_vuong: { name: 'Thiên Lang Vương', h: 68, ar: 1.117, style: 'tiger', say: 'tiger', face: [0.86, 0.42, 0.3] }, // vẽ lại bằng Flow: ảnh cũ mất nửa thân sau
   hau_yeu: { name: 'Hầu yêu', h: 52, ar: 1.031, style: 'boar', say: 'ape', face: [0.6, 0.22, 0.34] },
   ma_vien: { name: 'Ma viên', h: 62, ar: 1.022, style: 'boar', say: 'ape', face: [0.53, 0.28, 0.32] },
   hon_don_thu: { name: 'Kim giác ngưu', h: 54, ar: 1.003, style: 'boar', say: 'boar', face: [0.76, 0.36, 0.34] },

@@ -3,7 +3,7 @@ import { Battle } from './battle.js';
 import { autoDecide, battlePref } from './farm.js';
 import { isAdjacent } from './board.js';
 import { h, sleep as rawSleep, modal, toast } from './ui.js';
-import { SKILLS, ITEMS, ELEMENTS, ROWS, COLS, CLASSES, SKILL_UNLOCK_LEVELS, MAX_ENERGY, MAX_MORALE, ENERGY_SEG, ENERGY_BARS, energyText, skillBars, elementMult, glowTier, MONS, lookSize, wideLook } from './data.js';
+import { SKILLS, ITEMS, ELEMENTS, ROWS, COLS, CLASSES, SKILL_UNLOCK_LEVELS, MAX_ENERGY, MAX_MORALE, ENERGY_SEG, ENERGY_BARS, energyText, skillBars, elementMult, glowTier, foeGlow, MONS, lookSize, wideLook } from './data.js';
 import { weaponColor } from './art/glow.js';
 import { haptic, onViewChange } from './tg.js';
 import { THEMES } from './level.js';
@@ -145,7 +145,7 @@ export function startBattle(root, { S, playerSpec, enemy, ctx, rng, onEnd, setLe
   const wTier = glowTier(wPlus); // vũ khí đã cường hoá: vệt chém, tia đánh theo màu sáng của vũ khí
   const pA = createActor(heroLook, battle.p.element, { unit: 2, facing: 1, enh: wPlus });
   const strikeColor = (who) => (who === 'p' && wTier ? weaponColor(wTier, Math.random()) : ELEM_COLOR[elemOf(who)]);
-  const eA = createActor(eLook, battle.e.element, { unit: 2, facing: -1 });
+  const eA = createActor(eLook, battle.e.element, { unit: 2, facing: -1, aura: foeGlow(enemy) }); // quái mạnh sáng toàn thân
   for (const A of [pA, eA]) { const raw = A.play; A.play = (st, ms = 450) => raw(st, ms / spd); } // múa nhanh theo tốc độ trận
   const pActor = h('div', { class: 'actor player' }, pA.el);
   const eActor = h('div', { class: `actor enemy ${enemy.boss ? 'boss' : ''}` }, eA.el);

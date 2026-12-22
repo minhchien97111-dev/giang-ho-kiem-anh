@@ -35,8 +35,9 @@ function tick(now) {
 }
 
 // size: chiều cao hiển thị (px CSS). Trả về { el, play(state, ms), setBase(state), setFacing(f), destroy() }
-export function createActor(look, element, { size = 120, unit = 0, facing = 1, state = 'idle', crop = null, cls = 'actor-cv', walkSpeed = 0, enh = 0 } = {}) {
+export function createActor(look, element, { size = 120, unit = 0, facing = 1, state = 'idle', crop = null, cls = 'actor-cv', walkSpeed = 0, enh = 0, aura = 0 } = {}) {
   let [l, t, r, b] = boxFor(look, crop, element);
+  if (aura) { l -= 18; r += 18; t -= 18; b += 2; } // chừa chỗ cho quầng sáng của quái mạnh
   if (facing < 0 && !crop) [l, r] = [-r, -l]; // quay trái thì khung cũng lật theo
   if (unit) size = Math.round(unit * (b - t));
   let u = size / (b - t);
@@ -85,7 +86,7 @@ export function createActor(look, element, { size = 120, unit = 0, facing = 1, s
         g.fillStyle = 'rgba(20,12,16,0.28)';
         g.fill();
       }
-      drawFigure(g, look, element, { facing: a.facing, t: T, state: st, p, phase: a.phase, enh });
+      drawFigure(g, look, element, { facing: a.facing, t: T, state: st, p, phase: a.phase, enh, aura });
     },
     play(state2, ms = 450) {
       return new Promise((res) => {

@@ -2,6 +2,7 @@
 import { drawPerson } from './people.js';
 import { drawBeast } from './beasts.js';
 import { drawSprite } from './sprites.js';
+import { drawAura } from './aura.js';
 import { lookSize } from '../data.js';
 
 export { SKINS, HAIRS, ELEMENT_CLOTH, PEOPLE, personColors, drawPerson } from './people.js';
@@ -9,7 +10,18 @@ export { BEAST_KINDS, drawBeast } from './beasts.js';
 export { loadSprites, hasSprite, spriteBox, strikeGap } from './sprites.js';
 
 // Vẽ bất kỳ nhân vật nào theo look: { kind, look } hoặc { beast }
+// o.aura: bậc sáng toàn thân của quái mạnh (foeGlow), 0 là không sáng
 export function drawFigure(ctx, look, element, o = {}) {
+  if (o.aura > 0) { drawAura(ctx, o.aura, o.t || 0, auraBox(look), (g) => drawPlain(g, look, element, o)); return; }
+  drawPlain(ctx, look, element, o);
+}
+// Khung chứa người đang cử động (vung đòn, lùi khi trúng đòn) cộng quầng sáng
+export function auraBox(look) {
+  const [h, w] = lookSize(look);
+  const x = w * 0.6 + 46;
+  return [-x, -h * 1.22 - 26, x, 16];
+}
+function drawPlain(ctx, look, element, o) {
   if (drawSprite(ctx, look, element, o)) return; // đã có ảnh thì dùng ảnh, chưa có thì vẽ bằng nét
   if (look && look.beast) drawBeast(ctx, look.beast, { ...o, element });
   else drawPerson(ctx, (look && look.kind) || 'soldier', { ...o, element, look: (look && look.look) || 0 });

@@ -7,7 +7,7 @@ import { iconImg } from './art/icons.js';
 import { drawProp2, drawPropRow, drawPlatform2, preloadProps, platParts } from './art/props.js';
 import { loadImg, imgReady, bgSrc, soilOf, topColor, edgeColor, drawPanorama, drawSoil, skyFade, preloadTheme } from './art/backdrops.js';
 import { INK, alpha, roundRectPath, makeCanvas, clamp } from './art/draw.js';
-import { territoryRoster, TERRITORIES, LORE, ELEMENTS, ITEMS, itemName, xpToNext, CHAMP_CHANCE, MONS, lookSize, wideLook } from './data.js';
+import { territoryRoster, TERRITORIES, LORE, ELEMENTS, ITEMS, itemName, xpToNext, CHAMP_CHANCE, MONS, lookSize, wideLook, foeGlow } from './data.js';
 import { mapState, isConquered, isTerritoryUnlocked, openChest, totalStones } from './state.js';
 import { MAP_IMG, WORLD_NODES } from './art/worldmap.js';
 import { h, modal, toast, sleep, fmt } from './ui.js';
@@ -904,64 +904,6 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
       ctx.fillText(sub, x, y - 13);
     }
   }
-  // Hào quang quái tinh anh: quầng vàng cao bằng người phía sau, vòng sáng kép dưới chân, lửa vàng bốc lên.
-  // Vẽ trước hình quái (front=false) và một lớp đốm sáng trước mặt (front=true) cho rõ là quái khác thường.
-  function champAura(T, front = false) {
-    const k = 0.78 + 0.22 * Math.sin(T * 4);
-    ctx.save();
-    if (!front) {
-      // phủ màu thường (không cộng sáng) để quầng vàng vẫn rõ trên nền sáng
-      const g = ctx.createRadialGradient(0, -46, 6, 0, -46, 78);
-      g.addColorStop(0, `rgba(255,214,90,${0.5 * k})`);
-      g.addColorStop(0.55, `rgba(255,160,40,${0.26 * k})`);
-      g.addColorStop(1, 'rgba(255,130,20,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.ellipse(0, -46, 50, 76, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // lưỡi lửa vàng liếm quanh thân
-      for (let i = 0; i < 7; i++) {
-        const a = (i / 7) * Math.PI * 2 + T * 0.6;
-        const x = Math.cos(a) * 26;
-        const hgt = 34 + 14 * Math.sin(T * 6 + i * 1.7);
-        const fl = ctx.createLinearGradient(x, 0, x, -hgt);
-        fl.addColorStop(0, `rgba(255,190,50,${0.55 * k})`);
-        fl.addColorStop(1, 'rgba(255,240,150,0)');
-        ctx.fillStyle = fl;
-        ctx.beginPath();
-        ctx.moveTo(x - 7, 0);
-        ctx.quadraticCurveTo(x - 6, -hgt * 0.5, x + Math.sin(T * 5 + i) * 4, -hgt);
-        ctx.quadraticCurveTo(x + 6, -hgt * 0.5, x + 7, 0);
-        ctx.closePath();
-        ctx.fill();
-      }
-      // vòng sáng kép dưới chân
-      ctx.shadowColor = '#ffb020';
-      ctx.shadowBlur = 10;
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = `rgba(255,214,90,${0.95 * k})`;
-      ctx.beginPath();
-      ctx.ellipse(0, 1, 30, 7, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = `rgba(255,245,190,${0.7 * k})`;
-      ctx.beginPath();
-      ctx.ellipse(0, 1, 38 + 4 * Math.sin(T * 3), 9, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    } else {
-      // đốm sáng bay lên trước mặt
-      ctx.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < 9; i++) {
-        const p = (T * 0.7 + i / 9) % 1;
-        ctx.globalAlpha = (1 - p) * 0.95;
-        ctx.fillStyle = i % 3 ? '#ffd25a' : '#fff3b0';
-        ctx.beginPath();
-        ctx.arc(Math.sin(i * 2.4 + T * 1.3) * 26, -8 - p * 96, 3 * (1 - p) + 0.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    ctx.restore();
-  }
   function shadow(x, y, w) {
     ctx.beginPath();
     ctx.ellipse(x, y + 1, w, 3, 0, 0, Math.PI * 2);
@@ -1111,12 +1053,12 @@ export function startExplore(root, { S, session, onEncounter, persist, menu = []
         d: () => {
           const pose = bots.monPose(m, now); // đang đánh với người máy: trúng đòn, ra đòn, gục
           const st = pose ? pose.state : m.moving > 0 ? 'walk' : 'idle';
-          if (m.champ) { champAura(T); ctx.save(); ctx.scale(1.15, 1.15); } // tinh anh to hơn quân thường một chút
+          if (m.champ) { ctx.save(); ctx.scale(1.15, 1.15); } // tinh anh to hơn quân thường một chút
           if (m.stun > 0 && Math.floor(now / 120) % 2) ctx.globalAlpha = 0.55;
           if (pose) ctx.globalAlpha = pose.alpha;
-          drawFigure(ctx, m.enemy.look, m.enemy.element, { facing: m.facing, t: T + m.x * 0.01, state: st, p: pose ? pose.p : 0, phase: m.phase });
+          drawFigure(ctx, m.enemy.look, m.enemy.element, { facing: m.facing, t: T + m.x * 0.01, state: st, p: pose ? pose.p : 0, phase: m.phase, aura: foeGlow(m.enemy) });
           ctx.globalAlpha = 1;
-          if (m.champ) { ctx.restore(); champAura(T, true); }
+          if (m.champ) ctx.restore();
         },
       });
     }

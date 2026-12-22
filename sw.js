@@ -1,7 +1,7 @@
-// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.15.9, bản 89823de79bd3, 407 tệp.
+// TỰ SINH bởi tools/make-sw.mjs, đừng sửa tay. Game 0.15.10, bản 0463ddb6adf5, 408 tệp.
 // Mở lần đầu: tải sẵn mọi tệp. Có bản mới: chỉ tải các tệp đã đổi (so mã băm), tệp khác lấy lại từ bản cũ.
 // Khi chơi: mã (html, js, css) lấy bản mới nếu có mạng (chờ tối đa 3 giây), ảnh lấy từ máy.
-const VERSION = '89823de79bd3';
+const VERSION = '0463ddb6adf5';
 const CACHE = 'giang-ho-' + VERSION;
 const FILES = {
   "./": 'ed26737903',
@@ -361,7 +361,7 @@ const FILES = {
   "img/yeu/hu_xa.webp": '87140cf6b3',
   "img/yeu/huyet_lang.webp": '02d2c92cc1',
   "img/yeu/huyet_ma.webp": '5417a010b1',
-  "img/yeu/lang_vuong.webp": 'bb5ecbcabb',
+  "img/yeu/lang_vuong.webp": 'bf865ddff6',
   "img/yeu/ma_thi.webp": '353f0de47e',
   "img/yeu/ma_vien.webp": 'ed11fa9f9c',
   "img/yeu/moc_linh.webp": '01c597f721',
@@ -372,11 +372,12 @@ const FILES = {
   "img/yeu/xa_yeu.webp": '0d5f9eb029',
   "img/yeu/xuong_giap.webp": 'b5c4012511',
   "js/achieve.js": 'ae64bb0d19',
-  "js/art/actor.js": 'cbefe95424',
+  "js/art/actor.js": '64c29b266c',
   "js/art/atlas.js": '0e5b964504',
+  "js/art/aura.js": 'e370e26f16',
   "js/art/backdrops.js": '4912226cc9',
   "js/art/beasts.js": '352d2480b7',
-  "js/art/chars.js": '96496648fc',
+  "js/art/chars.js": '860c6fab7f',
   "js/art/draw.js": 'be5f0bd0ce',
   "js/art/fx.js": '0d6874b0b7',
   "js/art/glow.js": '9c0398e665',
@@ -392,12 +393,12 @@ const FILES = {
   "js/art/weapons.js": '496c11faea',
   "js/art/worldmap.js": '9bad41e70d',
   "js/battle.js": 'e79a155fe0',
-  "js/battleView.js": '6c369f118b',
+  "js/battleView.js": 'be898d7602',
   "js/board.js": '120847c86b',
   "js/boltFrame.js": 'dcc6bfcc90',
   "js/bots.js": '51effe6fad',
-  "js/data.js": 'c692581b34',
-  "js/explore.js": '16e1cd40a1',
+  "js/data.js": 'ee1322d8b8',
+  "js/explore.js": '5ee19092e0',
   "js/exploreBots.js": 'e5232587ae',
   "js/farm.js": '366bbc4270',
   "js/level.js": 'd8649d00d2',
@@ -408,7 +409,7 @@ const FILES = {
   "js/tg.js": '5186905c55',
   "js/ui.js": '6e3e8c0b31',
   "js/update.js": '874665738e',
-  "js/version.js": '8d7ad9eb91',
+  "js/version.js": 'f65566f89d',
   "manifest.webmanifest": '9a6dc9bc3b',
   "media/giu_sang.mp4": '96acfe6c4e',
 };
