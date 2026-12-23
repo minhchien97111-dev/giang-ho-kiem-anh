@@ -33,6 +33,7 @@
   const xoa = S.removeItem;
   const saoLuu = null/*SAO_LUU*/;
   try { if (saoLuu && !localStorage.getItem(KEY)) ghi.call(localStorage, KEY, saoLuu); } catch { /* bỏ qua */ }
+  try { const dang = localStorage.getItem(KEY); if (dang) gui({ k: 'luu', v: dang }); } catch { /* bỏ qua */ } // cất ngay lúc mở, khỏi đợi lần lưu sau
   S.setItem = function (k, v) { ghi.call(this, k, v); if (k === KEY && this === localStorage) gui({ k: 'luu', v: String(v) }); };
   S.removeItem = function (k) { xoa.call(this, k); if (k === KEY && this === localStorage) gui({ k: 'xoa' }); };
 })();

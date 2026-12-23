@@ -2,6 +2,7 @@ name: Đóng gói bản iPhone
 on:
   push: { branches: [ios] }
 permissions: { contents: write }
+concurrency: { group: ios, cancel-in-progress: true }
 env:
   CD: xcodebuild -project GiangHoKiemAnh.xcodeproj -scheme GiangHoKiemAnh -derivedDataPath dd -quiet
 jobs:
