@@ -1,0 +1,43 @@
+name: GiangHoKiemAnh
+options:
+  deploymentTarget: { iOS: "15.0" }
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+targets:
+  GiangHoKiemAnh:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: [cau-noi.js, Info.plist]
+      - path: App/cau-noi.js
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: vn.gianghokiemanh.app
+        PRODUCT_NAME: GiangHoKiemAnh
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Kiếm Ảnh
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: vi
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: { UIColorName: NenGame }
+        UIRequiredDeviceCapabilities: [arm64]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        # Trang game được dùng service worker (chơi không cần mạng, nút "Có bản mới") như trong Safari
+        WKAppBoundDomains: [minhchien97111-dev.github.io]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate

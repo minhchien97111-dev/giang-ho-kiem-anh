@@ -1,0 +1,39 @@
+name: Đóng gói bản iPhone
+on:
+  push: { branches: [ios] }
+permissions: { contents: write }
+env:
+  CD: xcodebuild -project GiangHoKiemAnh.xcodeproj -scheme GiangHoKiemAnh -derivedDataPath dd -quiet
+jobs:
+  goi: # tệp cài lên điện thoại (.ipa) chưa ký; Sideloadly ký bằng Apple ID lúc cài
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p ra && brew install xcodegen >/dev/null && xcodegen generate
+      - name: Đóng gói
+        run: |
+          set -o pipefail
+          { xcodebuild -version; $CD -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build; } 2>&1 | tee ra/nhat-ky.txt
+          mkdir Payload && cp -R dd/Build/Products/Release-iphoneos/GiangHoKiemAnh.app Payload/
+          zip -qry ra/GiangHoKiemAnh.ipa Payload
+          plutil -p Payload/GiangHoKiemAnh.app/Info.plist > ra/thong-tin.txt; ls -la Payload/GiangHoKiemAnh.app >> ra/thong-tin.txt; lipo -info Payload/GiangHoKiemAnh.app/GiangHoKiemAnh >> ra/thong-tin.txt
+      - if: always()
+        run: bash thu/gui.sh ios-goi
+        env: { GH: "${{ github.token }}" }
+  thu: # chạy thử trên iPhone giả lập
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p ra && brew install xcodegen >/dev/null && xcodegen generate
+      - name: Dựng bản thử
+        run: |
+          set -o pipefail
+          $CD -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee ra/nhat-ky.txt
+      - name: Chạy thử
+        timeout-minutes: 20
+        run: bash thu/thu.sh dd/Build/Products/Debug-iphonesimulator/GiangHoKiemAnh.app
+      - if: always()
+        run: bash thu/gui.sh ios-thu
+        env: { GH: "${{ github.token }}" }
