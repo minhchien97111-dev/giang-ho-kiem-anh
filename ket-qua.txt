@@ -1,0 +1,12 @@
+== 1-mo-lan-dau
+{"choi_khong_mang":true,"kho":["ghka-3f319f9b3c82"],"so_tep":578,"standalone":true,"rung":true,"khoa":true,"vien_an_toan":["62px","34px"],"man":[440,956],"ban":"0.21.3","nut":["Bắt đầu"]}
+máy: rung 1 lần, giữ sáng true, bản sao lưu 1059 ký tự
+== 2-vao-game
+{"nut_chao":["Chơi tiếp · Thử (cấp 73)","Chơi lại từ đầu"],"choi_tiep":true,"ban_do":true,"khung":36}
+máy: rung 0 lần, giữ sáng false, bản sao lưu 1325 ký tự
+== 3-cai-dat
+{"mo":true,"nhac_cai_vao_may":false,"ban":"v0.21.3"}
+máy: rung 1 lần, giữ sáng false, bản sao lưu 1330 ký tự
+== 4-treo-may
+{"bat_dau":true,"phim_cam":0,"dang_treo":true}
+máy: rung 4 lần, giữ sáng true, bản sao lưu 1330 ký tự

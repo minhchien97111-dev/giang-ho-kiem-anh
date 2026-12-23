@@ -1,0 +1,1 @@
+2026-12-23 05:21:07.755 xcodebuild[1359:7536] [MT] IDERunDestination: Supported platforms for the buildables in the current scheme is empty.
